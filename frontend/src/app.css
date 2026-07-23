@@ -1,0 +1,198 @@
+.management-shell {
+  --sidebar-width: 248px;
+  min-height: 100dvh;
+  display: flex;
+  background: var(--c-bg);
+}
+
+.management-sidebar {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  width: var(--sidebar-width);
+  height: 100dvh;
+  flex: 0 0 var(--sidebar-width);
+  color: #fff;
+  background: #353e8c;
+  border-right: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 3px 0 12px rgba(42, 48, 106, 0.12);
+  transition: width 180ms ease, flex-basis 180ms ease;
+}
+
+.management-sidebar-brand {
+  min-height: 88px;
+  padding: 18px 18px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.14);
+  overflow: hidden;
+}
+
+.management-sidebar-logo {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid rgba(255, 255, 255, 0.35);
+  border-radius: var(--radius);
+  color: var(--c-primary-2);
+  background: #fff;
+  font-size: 20px;
+  font-weight: 700;
+  box-shadow: 0 2px 8px rgba(24, 29, 77, 0.16);
+}
+
+.management-sidebar-title {
+  min-width: 0;
+  color: #fff;
+  font-size: 17px;
+  font-weight: 650;
+  line-height: 1.45;
+  letter-spacing: 0.01em;
+  white-space: normal;
+  opacity: 1;
+  transition: opacity 120ms ease;
+}
+
+.management-sidebar-toggle {
+  position: absolute;
+  top: 101px;
+  right: -13px;
+  z-index: 2;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d9def5;
+  border-radius: 50%;
+  color: var(--c-primary);
+  background: #fff;
+  box-shadow: 0 2px 8px rgba(42, 48, 106, 0.18);
+  cursor: pointer;
+  transition: color 140ms ease, background 140ms ease, transform 100ms ease;
+}
+
+.management-sidebar-toggle:hover {
+  color: #fff;
+  background: var(--c-primary);
+}
+
+.management-sidebar-toggle:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+.management-sidebar-toggle:active {
+  transform: scale(0.94);
+}
+
+.management-sidebar-nav {
+  padding: 18px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.management-sidebar-link {
+  min-height: 46px;
+  padding: 0 14px;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid transparent;
+  border-radius: var(--radius);
+  color: rgba(255, 255, 255, 0.78);
+  text-decoration: none;
+  font-size: 15px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+}
+
+.management-sidebar-link .anticon {
+  flex: 0 0 auto;
+  font-size: 18px;
+}
+
+.management-sidebar-link:hover,
+.management-sidebar-link.active {
+  color: #fff;
+  background: rgba(255, 255, 255, 0.14);
+  border-color: rgba(255, 255, 255, 0.12);
+}
+
+.management-sidebar-link.active {
+  box-shadow: inset 3px 0 0 #fff;
+}
+
+.management-content {
+  min-width: 0;
+  flex: 1;
+}
+
+.management-shell.sidebar-collapsed {
+  --sidebar-width: 68px;
+}
+
+.sidebar-collapsed .management-sidebar-brand {
+  padding-inline: 14px;
+}
+
+.sidebar-collapsed .management-sidebar-title,
+.sidebar-collapsed .management-sidebar-link span {
+  width: 0;
+  opacity: 0;
+  overflow: hidden;
+}
+
+.sidebar-collapsed .management-sidebar-nav {
+  padding-inline: 10px;
+}
+
+.sidebar-collapsed .management-sidebar-link {
+  padding-inline: 0;
+  justify-content: center;
+}
+
+@media (max-width: 900px) {
+  .management-shell {
+    --sidebar-width: 68px;
+  }
+
+  .management-sidebar-brand {
+    padding-inline: 14px;
+  }
+
+  .management-sidebar-title,
+  .management-sidebar-link span {
+    display: none;
+  }
+
+  .management-sidebar-nav {
+    padding-inline: 10px;
+  }
+
+  .management-sidebar-link {
+    padding-inline: 0;
+    justify-content: center;
+  }
+
+  .management-sidebar-toggle {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .management-sidebar,
+  .management-sidebar-title,
+  .management-sidebar-toggle,
+  .management-sidebar-link {
+    transition: none;
+  }
+}

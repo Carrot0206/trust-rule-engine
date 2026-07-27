@@ -69,10 +69,13 @@ def create_review(
     process: LibraryProcess,
     materials: list[ExtractedMaterial],
     review_mode: ReviewMode = "all",
-) -> tuple[str, RuleSnapshot]:
+    case_id: str | None = None,
+    case_metadata: dict[str, Any] | None = None,
+) -> tuple[str, RuleSnapshot, str]:
     snapshot = create_snapshot(process, review_mode)
     task_id = uuid.uuid4().hex
-    database.create_task(task_id, snapshot, materials)
+    case_id = case_id or f"case-{uuid.uuid4().hex}"
+    database.create_task(task_id, snapshot, materials, case_id, case_metadata)
     database.add_event(
         task_id,
         "task_created",
@@ -83,7 +86,7 @@ def create_review(
             "rule_count": len(snapshot.rules),
         },
     )
-    return task_id, snapshot
+    return task_id, snapshot, case_id
 
 
 def _result_issue(rule: LibraryRule, result: RuleExecutionResult, sequence: int) -> Issue:

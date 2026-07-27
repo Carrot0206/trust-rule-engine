@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import {
+  BarsOutlined,
   FileSearchOutlined,
   FileTextOutlined,
   MenuFoldOutlined,
@@ -7,13 +8,16 @@ import {
 } from '@ant-design/icons'
 import RuleLibraryPage from './pages/RuleLibraryPage'
 import ReviewWorkspacePage from './pages/ReviewWorkspacePage'
+import TaskCenterPage from './pages/TaskCenterPage'
 import './app.css'
 
 
-type ManagementPage = 'rule-library' | 'review'
+type ManagementPage = 'rule-library' | 'tasks' | 'review'
 
 function pageFromPath(): ManagementPage {
-  return window.location.pathname.includes('/review') ? 'review' : 'rule-library'
+  if (window.location.pathname.includes('/tasks')) return 'tasks'
+  if (window.location.pathname.includes('/review')) return 'review'
+  return 'rule-library'
 }
 
 export default function App() {
@@ -63,6 +67,16 @@ export default function App() {
             <span>信托规则库</span>
           </a>
           <a
+            className={`management-sidebar-link${page === 'tasks' ? ' active' : ''}`}
+            href="/rule-library/tasks"
+            aria-current={page === 'tasks' ? 'page' : undefined}
+            title={sidebarCollapsed ? '审核任务中心' : undefined}
+            onClick={(event) => navigate(event, 'tasks', '/rule-library/tasks')}
+          >
+            <BarsOutlined />
+            <span>审核任务中心</span>
+          </a>
+          <a
             className={`management-sidebar-link${page === 'review' ? ' active' : ''}`}
             href="/rule-library/review"
             aria-current={page === 'review' ? 'page' : undefined}
@@ -76,7 +90,9 @@ export default function App() {
       </aside>
 
       <div className="management-content">
-        {page === 'rule-library' ? <RuleLibraryPage /> : <ReviewWorkspacePage />}
+        {page === 'rule-library' && <RuleLibraryPage />}
+        {page === 'tasks' && <TaskCenterPage />}
+        {page === 'review' && <ReviewWorkspacePage />}
       </div>
     </div>
   )

@@ -37,12 +37,19 @@ async def start_review(payload: ReviewStart):
     except (RuntimeError, ValueError) as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     try:
-        task_id, snapshot = create_review(payload.process, materials, payload.review_mode)
+        task_id, snapshot, case_id = create_review(
+            payload.process,
+            materials,
+            payload.review_mode,
+            payload.case_id,
+            payload.case_metadata,
+        )
     except ValueError as exc:
         raise HTTPException(status_code=409, detail=str(exc)) from exc
     TASK_MANAGER.start(task_id)
     return {
         "task_id": task_id,
+        "case_id": case_id,
         "snapshot_id": snapshot.snapshot_id,
         "review_mode": snapshot.review_mode,
         "status": "queued",

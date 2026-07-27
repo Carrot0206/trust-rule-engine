@@ -55,11 +55,13 @@ ssh root@192.168.21.103
 systemctl status trust-rule-engine --no-pager
 curl http://127.0.0.1:18102/api/rule-engine/health
 curl 'http://127.0.0.1:28101/api/rule-library/rules?process=pre_registration'
+curl --fail --head http://127.0.0.1:28101/rule-library/tasks
 ```
 
 访问地址：
 
 - 规则库：`http://192.168.21.103:28101/rule-library/`
+- 任务中心：`http://192.168.21.103:28101/rule-library/tasks`
 - 登记审核：`http://192.168.21.103:28101/rule-library/review`
 
 规则引擎必须保持单个 Uvicorn worker；当前全局并发信号量和内存任务调度器以单进程为边界。

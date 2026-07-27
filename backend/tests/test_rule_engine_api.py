@@ -4,8 +4,10 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi.testclient import TestClient
+import fitz
 
 from backend.app import app
 from backend.services import material_store, rule_library
@@ -372,6 +374,203 @@ class RuleEngineApiTest(unittest.TestCase):
         self.assertEqual(created.status_code, 202, created.text)
         final = self.wait_for_status(created.json()["task_id"], {"done"})
         self.assertEqual(final["status_counts"]["passed"], 1)
+
+    def test_case_disposition_report_and_rerun_workflow(self):
+        self.assertEqual(
+            self.client.post("/api/rule-library/rules", json=self.script_rule_payload()).status_code,
+            200,
+        )
+        created = self.client.post(
+            "/api/rule-engine/reviews",
+            json={
+                "process": "pre_registration",
+                "review_mode": "script_only",
+                "materials": self.material_payload(""),
+                "case_metadata": {
+                    "product_code": "CASE-001",
+                    "product_name": "案件闭环测试产品",
+                    "institution_name": "测试信托公司",
+                },
+            },
+        )
+        self.assertEqual(created.status_code, 202, created.text)
+        task_id = created.json()["task_id"]
+        case_id = created.json()["case_id"]
+        self.wait_for_status(task_id, {"done"})
+
+        cases = self.client.get(
+            "/api/rule-engine/cases", params={"keyword": "CASE-001", "page_size": 10}
+        )
+        self.assertEqual(cases.status_code, 200, cases.text)
+        self.assertEqual(cases.json()["total"], 1)
+        self.assertEqual(cases.json()["items"][0]["workflow_status"], "pending_review")
+        self.assertEqual(cases.json()["items"][0]["rule_count"], 1)
+        self.assertEqual(cases.json()["items"][0]["completed_rule_count"], 1)
+        detail = self.client.get(f"/api/rule-engine/cases/{case_id}").json()
+        self.assertEqual(detail["latest_materials"][0]["material_name"], "预登记申报模板.json")
+
+        result = self.client.get(f"/api/rule-engine/reviews/{task_id}/result").json()
+        self.assertEqual(len(result["issues"]), 1)
+        issue_id = result["issues"][0]["issue_id"]
+        disposition_url = (
+            f"/api/rule-engine/cases/{case_id}/runs/{task_id}/issues/{issue_id}/disposition"
+        )
+        self.assertEqual(
+            self.client.put(
+                disposition_url,
+                json={"status": "adopted", "comment": "确认问题", "expected_version": 0},
+            ).status_code,
+            400,
+        )
+        saved = self.client.put(
+            disposition_url,
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+            json={"status": "adopted", "comment": "确认问题", "expected_version": 0},
+        )
+        self.assertEqual(saved.status_code, 200, saved.text)
+        self.assertEqual(saved.json()["version"], 1)
+        missing_reason = self.client.put(
+            disposition_url,
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+            json={"status": "ignored", "comment": "", "expected_version": 1},
+        )
+        self.assertEqual(missing_reason.status_code, 200)
+        self.assertEqual(missing_reason.json()["version"], 2)
+        stale = self.client.put(
+            disposition_url,
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+            json={"status": "ignored", "comment": "修改", "expected_version": 0},
+        )
+        self.assertEqual(stale.status_code, 409)
+
+        manual = self.client.post(
+            f"/api/rule-engine/cases/{case_id}/runs/{task_id}/manual-issues",
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+            json={
+                "risk_level": "低风险",
+                "review_dimension": "文本语义合规",
+                "summary": "人工补充问题",
+                "evidence": [{"material_name": "申请书", "location": "第1页", "value": "示例"}],
+            },
+        )
+        self.assertEqual(manual.status_code, 200, manual.text)
+        completed = self.client.post(
+            f"/api/rule-engine/cases/{case_id}/runs/{task_id}/complete",
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+        )
+        self.assertEqual(completed.status_code, 200, completed.text)
+        report_id = completed.json()["report_id"]
+        self.assertEqual(completed.json()["report"]["statistics"]["issue_count"], 2)
+        pdf = self.client.get(
+            f"/api/rule-engine/cases/{case_id}/reports/{report_id}/pdf"
+        )
+        self.assertEqual(pdf.status_code, 200, pdf.text)
+        self.assertTrue(pdf.content.startswith(b"%PDF"))
+        self.assertIn("filename*=UTF-8''", pdf.headers["content-disposition"])
+        with fitz.open(stream=pdf.content, filetype="pdf") as document:
+            pdf_text = "".join(page.get_text() for page in document)
+        self.assertIn("信托产品登记审核报告", pdf_text)
+        self.assertIn("案件闭环测试产品", pdf_text)
+        immutable = self.client.put(
+            disposition_url,
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+            json={"status": "ignored", "comment": "复核后忽略", "expected_version": 2},
+        )
+        self.assertEqual(immutable.status_code, 409)
+
+        rerun = self.client.post(
+            "/api/rule-engine/reviews",
+            json={
+                "process": "pre_registration",
+                "review_mode": "script_only",
+                "case_id": case_id,
+                "materials": self.material_payload("10"),
+            },
+        )
+        self.assertEqual(rerun.status_code, 202, rerun.text)
+        self.wait_for_status(rerun.json()["task_id"], {"done"})
+        runs = self.client.get(f"/api/rule-engine/cases/{case_id}/runs").json()
+        self.assertEqual([item["run_no"] for item in runs], [2, 1])
+        self.assertEqual(len(self.client.get(f"/api/rule-engine/cases/{case_id}/reports").json()), 1)
+
+        self.assertEqual(self.client.delete(f"/api/rule-engine/cases/{case_id}").status_code, 400)
+        deleted = self.client.delete(
+            f"/api/rule-engine/cases/{case_id}",
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+        )
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertEqual(deleted.json()["deleted_count"], 1)
+        self.assertEqual(self.client.get(f"/api/rule-engine/cases/{case_id}").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/rule-engine/reviews/{task_id}").status_code, 404)
+        self.assertEqual(
+            self.client.get(f"/api/rule-engine/reviews/{rerun.json()['task_id']}").status_code,
+            404,
+        )
+
+    def test_incomplete_run_can_complete_without_acknowledgement(self):
+        invalid = self.script_rule_payload()
+        invalid.update({"operator": "enum", "script_params": {}})
+        self.assertEqual(self.client.post("/api/rule-library/rules", json=invalid).status_code, 200)
+        created = self.client.post(
+            "/api/rule-engine/reviews",
+            json={
+                "process": "pre_registration",
+                "review_mode": "script_only",
+                "materials": self.material_payload(),
+            },
+        ).json()
+        self.wait_for_status(created["task_id"], {"partial_failed"})
+        complete_url = (
+            f"/api/rule-engine/cases/{created['case_id']}/runs/{created['task_id']}/complete"
+        )
+        completed = self.client.post(
+            complete_url, headers={"X-Reviewer-Name": quote("测试审查员")}
+        )
+        self.assertEqual(completed.status_code, 200, completed.text)
+        self.assertEqual(completed.json()["report"]["statistics"]["incomplete_count"], 1)
+        self.assertEqual(
+            completed.json()["report"]["comments"]["incomplete_acknowledgement"], ""
+        )
+
+    def test_batch_delete_cases_and_reject_active_case(self):
+        self.assertEqual(
+            self.client.post("/api/rule-library/rules", json=self.script_rule_payload()).status_code,
+            200,
+        )
+        created_cases = []
+        for value in ("10", "20"):
+            created = self.client.post(
+                "/api/rule-engine/reviews",
+                json={
+                    "process": "pre_registration",
+                    "review_mode": "script_only",
+                    "materials": self.material_payload(value),
+                },
+            ).json()
+            self.wait_for_status(created["task_id"], {"done"})
+            created_cases.append(created)
+
+        database.set_task_status(created_cases[0]["task_id"], "running")
+        blocked = self.client.post(
+            "/api/rule-engine/cases/batch-delete",
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+            json={"case_ids": [item["case_id"] for item in created_cases]},
+        )
+        self.assertEqual(blocked.status_code, 409, blocked.text)
+        self.assertEqual(
+            self.client.get(f"/api/rule-engine/cases/{created_cases[1]['case_id']}").status_code,
+            200,
+        )
+
+        database.set_task_status(created_cases[0]["task_id"], "done")
+        deleted = self.client.post(
+            "/api/rule-engine/cases/batch-delete",
+            headers={"X-Reviewer-Name": quote("测试审查员")},
+            json={"case_ids": [item["case_id"] for item in created_cases] + ["missing-case"]},
+        )
+        self.assertEqual(deleted.status_code, 200, deleted.text)
+        self.assertEqual(deleted.json(), {"deleted_count": 2, "requested_count": 3})
+        self.assertEqual(self.client.get("/api/rule-engine/cases").json()["total"], 0)
 
 
 if __name__ == "__main__":

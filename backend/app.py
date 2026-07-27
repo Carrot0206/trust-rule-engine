@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .api.material_router import router as material_router
+from .api.case_router import router as case_router
 from .api.rule_library_router import router as rule_library_router
 from .api.rule_engine_router import router as rule_engine_router
 from .services.ai_client import close_ai_client, load_ai_config
@@ -52,3 +53,4 @@ def health():
 app.include_router(rule_library_router)
 app.include_router(material_router)
 app.include_router(rule_engine_router)
+app.include_router(case_router)

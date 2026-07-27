@@ -46,6 +46,8 @@ class ReviewStart(BaseModel):
     review_mode: ReviewMode = "all"
     materials: list[ExtractedMaterial] = Field(default_factory=list)
     file_ids: list[str] = Field(default_factory=list)
+    case_id: Optional[str] = None
+    case_metadata: dict[str, Any] = Field(default_factory=dict)
 
     @model_validator(mode="after")
     def validate_material_source(self) -> "ReviewStart":

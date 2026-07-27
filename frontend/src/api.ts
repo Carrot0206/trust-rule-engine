@@ -11,10 +11,21 @@ import type {
   RuleEngineReviewResult,
   RuleEngineReviewMode,
   RuleEngineReviewStatus,
+  ReviewCase,
+  IssueDisposition,
+  ManualIssue,
+  ReviewComments,
+  StoredReport,
+  ReviewActivity,
 } from './types'
 
 
 const http = axios.create({ baseURL: '/api', timeout: 60_000 })
+
+function reviewerHeaders() {
+  const reviewer = sessionStorage.getItem('trust-reviewer-name')?.trim() || ''
+  return { 'X-Reviewer-Name': encodeURIComponent(reviewer) }
+}
 
 export async function getRuleLibraryRules(process: RuleLibraryProcess): Promise<RuleLibraryResponse> {
   const { data } = await http.get('/rule-library/rules', { params: { process } })
@@ -123,8 +134,11 @@ export async function createRuleEngineReview(
   process: RuleLibraryProcess,
   fileIds: string[],
   reviewMode: RuleEngineReviewMode = 'all',
+  caseId?: string,
+  caseMetadata?: Record<string, string>,
 ): Promise<{
   task_id: string
+  case_id: string
   snapshot_id: string
   review_mode: RuleEngineReviewMode
   status: ReviewTaskStatus
@@ -134,8 +148,135 @@ export async function createRuleEngineReview(
     process,
     review_mode: reviewMode,
     file_ids: fileIds,
+    case_id: caseId,
+    case_metadata: caseMetadata || {},
   })
   return data
+}
+
+export async function listReviewCases(params: Record<string, unknown>) {
+  const { data } = await http.get('/rule-engine/cases', { params })
+  return data as { items: ReviewCase[]; total: number; page: number; page_size: number }
+}
+
+export async function getReviewCase(caseId: string): Promise<ReviewCase> {
+  const { data } = await http.get(`/rule-engine/cases/${caseId}`)
+  return data
+}
+
+export async function updateReviewCase(caseId: string, changes: Partial<ReviewCase>) {
+  const { data } = await http.patch(`/rule-engine/cases/${caseId}`, changes, { headers: reviewerHeaders() })
+  return data as ReviewCase
+}
+
+export async function deleteReviewCase(caseId: string) {
+  const { data } = await http.delete(`/rule-engine/cases/${caseId}`, { headers: reviewerHeaders() })
+  return data as { deleted_count: number; requested_count: number }
+}
+
+export async function deleteReviewCases(caseIds: string[]) {
+  const { data } = await http.post(
+    '/rule-engine/cases/batch-delete',
+    { case_ids: caseIds },
+    { headers: reviewerHeaders() },
+  )
+  return data as { deleted_count: number; requested_count: number }
+}
+
+export async function getRunReviewData(caseId: string, taskId: string) {
+  const { data } = await http.get(`/rule-engine/cases/${caseId}/runs/${taskId}/dispositions`)
+  return data as {
+    dispositions: IssueDisposition[]
+    manual_issues: ManualIssue[]
+    comments: ReviewComments
+  }
+}
+
+export async function saveIssueDisposition(
+  caseId: string,
+  taskId: string,
+  issueId: string,
+  status: IssueDisposition['status'],
+  comment: string,
+  expectedVersion: number,
+) {
+  const { data } = await http.put(
+    `/rule-engine/cases/${caseId}/runs/${taskId}/issues/${issueId}/disposition`,
+    { status, comment, expected_version: expectedVersion },
+    { headers: reviewerHeaders() },
+  )
+  return data as IssueDisposition
+}
+
+export async function createManualIssue(caseId: string, taskId: string, payload: Partial<ManualIssue>) {
+  const { data } = await http.post(
+    `/rule-engine/cases/${caseId}/runs/${taskId}/manual-issues`,
+    payload,
+    { headers: reviewerHeaders() },
+  )
+  return data as ManualIssue
+}
+
+export async function updateManualIssue(
+  caseId: string,
+  taskId: string,
+  manualIssueId: string,
+  payload: Partial<ManualIssue>,
+) {
+  const { data } = await http.put(
+    `/rule-engine/cases/${caseId}/runs/${taskId}/manual-issues/${manualIssueId}`,
+    payload,
+    { headers: reviewerHeaders() },
+  )
+  return data as ManualIssue
+}
+
+export async function deleteManualIssue(caseId: string, taskId: string, manualIssueId: string) {
+  await http.delete(
+    `/rule-engine/cases/${caseId}/runs/${taskId}/manual-issues/${manualIssueId}`,
+    { headers: reviewerHeaders() },
+  )
+}
+
+export async function saveReviewComments(
+  caseId: string,
+  taskId: string,
+  payload: Pick<ReviewComments, 'standard_comment' | 'custom_comment' | 'incomplete_acknowledgement'>,
+) {
+  const { data } = await http.put(
+    `/rule-engine/cases/${caseId}/runs/${taskId}/comments`,
+    payload,
+    { headers: reviewerHeaders() },
+  )
+  return data as ReviewComments
+}
+
+export async function completeCaseReview(caseId: string, taskId: string) {
+  const { data } = await http.post(
+    `/rule-engine/cases/${caseId}/runs/${taskId}/complete`,
+    {},
+    { headers: reviewerHeaders() },
+  )
+  return data as StoredReport
+}
+
+export async function getReportPreview(caseId: string, taskId: string) {
+  const { data } = await http.get(`/rule-engine/cases/${caseId}/runs/${taskId}/report/preview`)
+  return data
+}
+
+export async function getReviewActivity(caseId: string, taskId: string) {
+  const { data } = await http.get(`/rule-engine/cases/${caseId}/runs/${taskId}/activity`)
+  return data as ReviewActivity[]
+}
+
+export async function listCaseReports(caseId: string) {
+  const { data } = await http.get(`/rule-engine/cases/${caseId}/reports`)
+  return data as StoredReport[]
+}
+
+export function reportPdfUrl(caseId: string, reportId: string) {
+  return `/api/rule-engine/cases/${caseId}/reports/${reportId}/pdf`
 }
 
 export async function getRuleEngineHealth(): Promise<{

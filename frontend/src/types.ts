@@ -225,3 +225,134 @@ export interface RuleEngineReviewStatus {
 }
 
 export type RuleEngineReviewMode = 'all' | 'ai_only' | 'script_only'
+
+export type CaseWorkflowStatus = 'ai_reviewing' | 'pending_review' | 'execution_abnormal' | 'completed'
+export type DispositionStatus = 'adopted' | 'ignored' | 'false_positive'
+
+export interface ReviewCase {
+  case_id: string
+  process: RuleLibraryProcess
+  latest_task_id: string
+  product_code: string
+  product_name: string
+  institution_code: string
+  institution_name: string
+  submission_no: string
+  workflow_status: CaseWorkflowStatus
+  overall_risk: string
+  issue_count: number
+  disposed_count: number
+  reviewer: string
+  metadata: Record<string, unknown>
+  created_at: number
+  updated_at: number
+  closed_at: number | null
+  execution_status: ReviewTaskStatus
+  started_at?: number | null
+  finished_at?: number | null
+  error?: string
+  run_count?: number
+  report_count?: number
+  rule_count?: number
+  completed_rule_count?: number
+  runs?: CaseRun[]
+  reports?: StoredReport[]
+  latest_materials?: ExtractedMaterial[]
+}
+
+export interface CaseRun {
+  case_id: string
+  task_id: string
+  run_no: number
+  status: ReviewTaskStatus
+  snapshot_id: string
+  created_at: number
+  task_created_at: number
+  started_at: number | null
+  finished_at: number | null
+  error: string
+  report_id?: string | null
+  report_version?: number | null
+  generated_at?: number | null
+}
+
+export interface IssueDisposition {
+  disposition_id: string
+  task_id: string
+  issue_id: string
+  status: DispositionStatus
+  comment: string
+  reviewer: string
+  version: number
+  created_at: number
+  updated_at: number
+}
+
+export interface ManualIssue {
+  manual_issue_id: string
+  task_id: string
+  risk_level: RiskLevel
+  review_dimension: string
+  summary: string
+  evidence: RuleEvidence[]
+  basis_text: string
+  suggestion: string
+  creator: string
+  created_at: number
+  updated_at: number
+}
+
+export interface ReviewComments {
+  task_id: string
+  standard_comment: string
+  custom_comment: string
+  incomplete_acknowledgement: string
+  reviewer: string
+  updated_at: number
+}
+
+export interface ReviewReportPayload {
+  report_id?: string
+  report_version?: number
+  generated_by?: string
+  generated_at?: number
+  case: Pick<ReviewCase, 'case_id' | 'process' | 'product_code' | 'product_name' | 'institution_code' | 'institution_name' | 'submission_no' | 'created_at'>
+  run: {
+    task_id: string
+    status: ReviewTaskStatus
+    snapshot_id: string
+    snapshot_sha256: string
+    review_mode: RuleEngineReviewMode
+    started_at: number | null
+    finished_at: number | null
+    total_rules: number
+  }
+  conclusion: string
+  overall_risk: string
+  statistics: Record<string, number>
+  issues: Array<Record<string, unknown>>
+  incomplete_results: RuleExecutionResult[]
+  comments: ReviewComments
+}
+
+export interface StoredReport {
+  report_id: string
+  case_id: string
+  task_id: string
+  report_version: number
+  report: ReviewReportPayload
+  generated_by: string
+  generated_at: number
+}
+
+export interface ReviewActivity {
+  activity_type: 'disposition' | 'manual_issue' | 'comments' | 'report'
+  activity_at: number
+  operator?: string
+  creator?: string
+  generated_by?: string
+  action?: string
+  issue_id?: string
+  summary?: string
+  report_version?: number
+}

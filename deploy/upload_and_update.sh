@@ -55,11 +55,13 @@ SYNC_RULES="${SYNC_RULES}" bash deploy/install_server.sh
 rm -f "${REMOTE_ARCHIVE}"
 
 curl --fail --silent --show-error http://127.0.0.1:28101/api/rule-engine/health
+curl --fail --silent --show-error --head http://127.0.0.1:28101/rule-library/tasks >/dev/null
 echo
 REMOTE_SCRIPT
 
 echo "部署完成，请强制刷新浏览器："
 echo "  http://192.168.21.103:28101/rule-library/"
+echo "  http://192.168.21.103:28101/rule-library/tasks"
 echo "  http://192.168.21.103:28101/rule-library/review"
 if [[ "${SYNC_RULES}" == "0" ]]; then
   echo "服务器现有规则库已保留；如需用本地规则覆盖，请再次执行并追加 --sync-rules。"

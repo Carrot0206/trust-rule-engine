@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Alert,
   Button,
+  Checkbox,
   Collapse,
   Empty,
   Popconfirm,
@@ -14,7 +15,6 @@ import {
   message,
 } from 'antd'
 import {
-  CheckCircleOutlined,
   CloseCircleOutlined,
   DeleteOutlined,
   FileSearchOutlined,
@@ -26,6 +26,8 @@ import {
 import {
   cancelRuleEngineReview,
   createRuleEngineReview,
+  getReviewCase,
+  getRunReviewData,
   deleteReviewUpload,
   getReviewUploadExtracted,
   getRuleEngineHealth,
@@ -33,14 +35,23 @@ import {
   getRuleEngineReviewResult,
   listReviewUploads,
   retryRuleEngineReview,
+  saveIssueDisposition,
   subscribeRuleEngineEvents,
   uploadReviewFile,
 } from '../api'
 import ReviewIssueCard from '../components/review/ReviewIssueCard'
+import HumanReviewPanel from '../components/review/HumanReviewPanel'
+import ReviewerIdentityModal from '../components/ReviewerIdentityModal'
 import { PROCESS_LABELS, PROCESS_OPTIONS } from '../components/rule-library/config'
 import type {
   ExtractedMaterial,
+  IssueDisposition,
+  ManualIssue,
+  ReviewCase,
+  ReviewComments,
+  DispositionStatus,
   ReviewIssue,
+  RuleExecutionMethod,
   ReviewTaskStatus,
   ReviewUpload,
   RiskLevel,
@@ -77,6 +88,23 @@ const TEMPLATE_SECTIONS: Record<RuleLibraryProcess, string[]> = {
     '初始受益权信息',
   ],
   termination: ['产品基本信息', '期限信息', '财务信息', '其他信息'],
+}
+
+const REVIEW_DIMENSIONS = [
+  '文件格式标准化',
+  '法定要素完整性',
+  '文本语义合规',
+  '跨文件数据一致性',
+  '非标资产穿透',
+  '报送时效合规',
+] as const
+
+const INCOMPLETE_PANEL_KEY = '__incomplete__'
+
+const EXECUTION_METHOD_LABELS: Record<RuleExecutionMethod, string> = {
+  script: '脚本审核',
+  ai: 'AI审核',
+  ai_fallback: 'AI兜底',
 }
 
 const TERMINAL_STATUSES = new Set<ReviewTaskStatus>([
@@ -277,11 +305,34 @@ function statusColor(status: ReviewSession['status']) {
   return 'default'
 }
 
+function caseIdFromPath() {
+  const match = window.location.pathname.match(/^\/rule-library\/review\/([^/]+)\/?$/)
+  return match ? decodeURIComponent(match[1]) : ''
+}
+
+function emptyComments(taskId = ''): ReviewComments {
+  return {
+    task_id: taskId,
+    standard_comment: '',
+    custom_comment: '',
+    incomplete_acknowledgement: '',
+    reviewer: '',
+    updated_at: 0,
+  }
+}
+
 export default function ReviewWorkspacePage() {
+  const [caseId, setCaseId] = useState(caseIdFromPath)
+  const [caseInfo, setCaseInfo] = useState<ReviewCase | null>(null)
+  const [dispositions, setDispositions] = useState<IssueDisposition[]>([])
+  const [manualIssues, setManualIssues] = useState<ManualIssue[]>([])
+  const [reviewComments, setReviewComments] = useState<ReviewComments>(() => emptyComments())
   const [process, setProcess] = useState<RuleLibraryProcess>('pre_registration')
   const [uploads, setUploads] = useState<ReviewUpload[]>([])
   const [uploadsLoading, setUploadsLoading] = useState(false)
+  const [selectedFileIds, setSelectedFileIds] = useState<Set<string>>(new Set())
   const [templateMaterial, setTemplateMaterial] = useState<ExtractedMaterial | null>(null)
+  const [restoredTemplateMaterial, setRestoredTemplateMaterial] = useState<ExtractedMaterial | null>(null)
   const [templateLoading, setTemplateLoading] = useState(false)
   const [sessions, setSessions] = useState(initialSessions)
   const [riskFilters, setRiskFilters] = useState<Set<RiskLevel>>(new Set(['高风险', '中风险', '低风险']))
@@ -295,6 +346,8 @@ export default function ReviewWorkspacePage() {
   const session = sessions[process]
   const running = session.status === 'queued' || session.status === 'running'
   const canRetry = session.status === 'partial_failed' || session.status === 'failed' || session.status === 'interrupted'
+  const runReport = caseInfo?.reports?.find((report) => report.task_id === session.taskId)
+  const runReadOnly = Boolean(runReport)
 
   const updateSession = useCallback((targetProcess: RuleLibraryProcess, patch: Partial<ReviewSession>) => {
     setSessions((current) => ({
@@ -324,20 +377,42 @@ export default function ReviewWorkspacePage() {
     }
   }, [])
 
+  const refreshCase = useCallback(async () => {
+    if (!caseId) return null
+    const detail = await getReviewCase(caseId)
+    setCaseInfo(detail)
+    return detail
+  }, [caseId])
+
+  const refreshRunReviewData = useCallback(async (taskId: string) => {
+    if (!caseId) return
+    const data = await getRunReviewData(caseId, taskId)
+    setDispositions(data.dispositions)
+    setManualIssues(data.manual_issues)
+    setReviewComments(data.comments)
+  }, [caseId])
+
   useEffect(() => {
     setSelectedIssueId(null)
     setSelectedIssueNonce(0)
     setOpenDimensions([])
+    setSelectedFileIds(new Set())
     refreshUploads(process)
   }, [process, refreshUploads])
 
   const templateUpload = useMemo(
-    () => [...uploads].filter(isTemplateUpload).sort((left, right) => right.uploaded_at - left.uploaded_at)[0],
-    [uploads],
+    () => [...uploads]
+      .filter((upload) => selectedFileIds.has(upload.file_id) && isTemplateUpload(upload))
+      .sort((left, right) => right.uploaded_at - left.uploaded_at)[0],
+    [selectedFileIds, uploads],
   )
 
   useEffect(() => {
     let cancelled = false
+    if (restoredTemplateMaterial) {
+      setTemplateMaterial(restoredTemplateMaterial)
+      return
+    }
     if (!templateUpload) {
       setTemplateMaterial(null)
       return
@@ -354,7 +429,7 @@ export default function ReviewWorkspacePage() {
         if (!cancelled) setTemplateLoading(false)
       })
     return () => { cancelled = true }
-  }, [templateUpload])
+  }, [restoredTemplateMaterial, templateUpload])
 
   const templateSections = useMemo(
     () => buildTemplateSections(templateMaterial, process),
@@ -393,11 +468,14 @@ export default function ReviewWorkspacePage() {
         streamClosers.current.delete(taskId)
         const result = await getRuleEngineReviewResult(taskId)
         updateSession(targetProcess, { result })
+        if (caseId) {
+          await Promise.all([refreshRunReviewData(taskId), refreshCase()])
+        }
       }
     } catch (error: any) {
       updateSession(targetProcess, { error: error?.response?.data?.detail || error?.message || '任务状态读取失败' })
     }
-  }, [updateSession])
+  }, [caseId, refreshCase, refreshRunReviewData, updateSession])
 
   const scheduleSync = useCallback((taskId: string, targetProcess: RuleLibraryProcess, immediate = false) => {
     const existing = syncTimers.current.get(taskId)
@@ -427,6 +505,49 @@ export default function ReviewWorkspacePage() {
     streamClosers.current.set(taskId, close)
   }, [appendEvent, scheduleSync])
 
+  useEffect(() => {
+    if (!caseId) return
+    let cancelled = false
+    async function restoreCase() {
+      try {
+        const detail = await getReviewCase(caseId)
+        if (cancelled) return
+        setCaseInfo(detail)
+        setProcess(detail.process)
+        setRestoredTemplateMaterial(
+          detail.latest_materials?.find((material) => material.material_type === '申报模板')
+            || detail.latest_materials?.[0]
+            || null,
+        )
+        const status = await getRuleEngineReview(detail.latest_task_id)
+        if (cancelled) return
+        updateSession(detail.process, {
+          taskId: detail.latest_task_id,
+          status: status.status,
+          ruleCount: status.rule_count,
+          completedCount: status.completed_rule_count,
+          progressPercent: status.progress_percent,
+          error: status.error,
+          events: ['已从任务中心恢复案件'],
+        })
+        if (TERMINAL_STATUSES.has(status.status)) {
+          const result = await getRuleEngineReviewResult(detail.latest_task_id)
+          if (!cancelled) {
+            updateSession(detail.process, { result })
+            await refreshRunReviewData(detail.latest_task_id)
+          }
+        } else {
+          attachStream(detail.latest_task_id, detail.process)
+          scheduleSync(detail.latest_task_id, detail.process, true)
+        }
+      } catch (error: any) {
+        message.error(error?.response?.data?.detail || '案件恢复失败')
+      }
+    }
+    restoreCase()
+    return () => { cancelled = true }
+  }, [attachStream, caseId, refreshRunReviewData, scheduleSync, updateSession])
+
   useEffect(() => () => {
     streamClosers.current.forEach((close) => close())
     syncTimers.current.forEach((timer) => window.clearTimeout(timer))
@@ -435,6 +556,8 @@ export default function ReviewWorkspacePage() {
   async function handleUpload(file: File) {
     try {
       const uploaded = await uploadReviewFile(process, file)
+      setSelectedFileIds((current) => new Set(current).add(uploaded.file_id))
+      setRestoredTemplateMaterial(null)
       await refreshUploads(process)
       if (uploaded.parse_status === '已解析') {
         message.success(`${file.name} 上传并解析成功`)
@@ -452,6 +575,11 @@ export default function ReviewWorkspacePage() {
   async function handleDeleteUpload(fileId: string) {
     try {
       await deleteReviewUpload(fileId)
+      setSelectedFileIds((current) => {
+        const next = new Set(current)
+        next.delete(fileId)
+        return next
+      })
       await refreshUploads(process)
       message.success('材料已删除')
     } catch (error: any) {
@@ -460,11 +588,12 @@ export default function ReviewWorkspacePage() {
   }
 
   async function handleStartReview() {
-    if (uploads.length === 0) {
-      message.warning('请先上传申请材料')
+    const selectedUploads = uploads.filter((upload) => selectedFileIds.has(upload.file_id))
+    if (selectedUploads.length === 0) {
+      message.warning('请先上传并勾选本次审核材料')
       return
     }
-    const unavailableUploads = uploads.filter((upload) => upload.parse_status !== '已解析')
+    const unavailableUploads = selectedUploads.filter((upload) => upload.parse_status !== '已解析')
     if (unavailableUploads.length > 0) {
       const first = unavailableUploads[0]
       message.error(`${first.original_name} 尚未解析成功：${first.parse_error || first.parse_status || '未知原因'}`)
@@ -478,7 +607,19 @@ export default function ReviewWorkspacePage() {
         return
       }
       updateSession(targetProcess, { ...emptySession(), status: 'queued', events: ['正在加载规则引擎材料'] })
-      const created = await createRuleEngineReview(targetProcess, uploads.map((upload) => upload.file_id))
+      const created = await createRuleEngineReview(
+        targetProcess,
+        selectedUploads.map((upload) => upload.file_id),
+        'all',
+        caseId || undefined,
+      )
+      if (!caseId) {
+        setCaseId(created.case_id)
+        window.history.replaceState({}, '', `/rule-library/review/${created.case_id}`)
+      }
+      setDispositions([])
+      setManualIssues([])
+      setReviewComments(emptyComments(created.task_id))
       updateSession(targetProcess, {
         taskId: created.task_id,
         status: created.status,
@@ -487,6 +628,13 @@ export default function ReviewWorkspacePage() {
       })
       attachStream(created.task_id, targetProcess)
       scheduleSync(created.task_id, targetProcess, true)
+      const detail = await getReviewCase(created.case_id)
+      setCaseInfo(detail)
+      setRestoredTemplateMaterial(
+        detail.latest_materials?.find((material) => material.material_type === '申报模板')
+          || detail.latest_materials?.[0]
+          || null,
+      )
     } catch (error: any) {
       const detail = error?.response?.data?.detail || error?.message || '审核任务创建失败'
       updateSession(targetProcess, { status: 'failed', error: String(detail) })
@@ -513,6 +661,25 @@ export default function ReviewWorkspacePage() {
       scheduleSync(session.taskId, process, true)
     } catch (error: any) {
       message.error(error?.response?.data?.detail || error?.message || '重试失败')
+    }
+  }
+
+  async function handleSaveDisposition(
+    issueId: string,
+    status: DispositionStatus,
+    comment: string,
+    expectedVersion: number,
+  ) {
+    if (!caseId || !session.taskId) return
+    try {
+      const saved = await saveIssueDisposition(caseId, session.taskId, issueId, status, comment, expectedVersion)
+      setDispositions((current) => [...current.filter((item) => item.issue_id !== issueId), saved])
+      await refreshCase()
+      message.success('问题处置已保存')
+    } catch (error: any) {
+      message.error(error?.response?.data?.detail || '问题处置保存失败')
+      if (error?.response?.status === 409) await refreshRunReviewData(session.taskId)
+      throw error
     }
   }
 
@@ -579,15 +746,16 @@ export default function ReviewWorkspacePage() {
     return section.fields.length + section.records.reduce((count, record) => count + record.fields.length, 0)
   }
 
-  const groupedIssues = useMemo(() => {
-    const groups = new Map<string, ReviewIssue[]>()
-    for (const issue of visibleIssues) {
-      const items = groups.get(issue.review_dimension) || []
-      items.push(issue)
-      groups.set(issue.review_dimension, items)
-    }
-    return [...groups.entries()]
-  }, [visibleIssues])
+  const dimensionResults = useMemo(() => REVIEW_DIMENSIONS.map((dimension) => ({
+    dimension,
+    issues: (session.result?.issues || []).filter((issue) => issue.review_dimension === dimension),
+    visibleIssues: visibleIssues.filter((issue) => issue.review_dimension === dimension),
+  })), [session.result, visibleIssues])
+
+  const incompleteResults = useMemo(
+    () => (session.result?.rule_results || []).filter((result) => result.status === 'undetermined' || result.status === 'error'),
+    [session.result],
+  )
 
   useEffect(() => {
     if (!session.result) {
@@ -597,17 +765,9 @@ export default function ReviewWorkspacePage() {
     setOpenDimensions([...new Set(session.result.issues.map((issue) => issue.review_dimension))])
   }, [session.result])
 
-  const failedBatchErrors = useMemo(() => {
-    const errors = new Set(
-      (session.result?.batch_logs || [])
-        .filter((batch) => batch.status === 'failed' && batch.error)
-        .map((batch) => batch.error),
-    )
-    return [...errors]
-  }, [session.result])
-
   return (
     <div className="review-workspace-page">
+      <ReviewerIdentityModal />
       <header className="review-workspace-header">
         <div className="review-workspace-brand"><FileSearchOutlined /></div>
         <div>
@@ -618,6 +778,7 @@ export default function ReviewWorkspacePage() {
         {session.status !== 'idle' && (
           <Tag color={statusColor(session.status)}>{STATUS_LABELS[session.status]}</Tag>
         )}
+        {caseId && <Tag>案件 {caseId.slice(-10)}</Tag>}
       </header>
 
       <main className="review-workspace-main">
@@ -627,6 +788,7 @@ export default function ReviewWorkspacePage() {
             block
             value={process}
             options={PROCESS_OPTIONS}
+            disabled={Boolean(caseId)}
             onChange={(value) => setProcess(value as RuleLibraryProcess)}
           />
           <small>审核任务创建时自动固化对应流程规则快照</small>
@@ -660,6 +822,20 @@ export default function ReviewWorkspacePage() {
                     <div className="review-upload-list">
                       {uploads.map((upload) => (
                         <div className="review-upload-item" key={upload.file_id}>
+                          <Checkbox
+                            checked={selectedFileIds.has(upload.file_id)}
+                            disabled={running}
+                            aria-label={`选择 ${upload.original_name}`}
+                            onChange={(event) => {
+                              setRestoredTemplateMaterial(null)
+                              setSelectedFileIds((current) => {
+                                const next = new Set(current)
+                                if (event.target.checked) next.add(upload.file_id)
+                                else next.delete(upload.file_id)
+                                return next
+                              })
+                            }}
+                          />
                           <FileTextOutlined className="review-upload-icon" />
                           <div className="review-upload-meta">
                             <strong title={upload.original_name}>{upload.original_name}</strong>
@@ -694,7 +870,7 @@ export default function ReviewWorkspacePage() {
                     <span>当前流程</span>
                     <strong>{PROCESS_LABELS[process]}</strong>
                     <span>申报模板</span>
-                    <strong>{templateUpload?.original_name || '尚未上传'}</strong>
+                    <strong>{restoredTemplateMaterial?.material_name || templateUpload?.original_name || '尚未上传'}</strong>
                   </div>
 
                   {running ? (
@@ -706,7 +882,7 @@ export default function ReviewWorkspacePage() {
                     </>
                   ) : (
                     <Button type="primary" block size="large" icon={<RocketOutlined />} onClick={handleStartReview}>
-                      开始审核
+                      {caseInfo?.workflow_status === 'completed' ? '重新审核' : session.taskId ? '发起新运行' : '开始审核'}
                     </Button>
                   )}
 
@@ -740,7 +916,7 @@ export default function ReviewWorkspacePage() {
                 </div>
               </div>
               <div className="review-template-body">
-                {!templateUpload ? (
+                {!templateUpload && !restoredTemplateMaterial ? (
                   <Empty description="暂无申报模板，请先上传申请材料" />
                 ) : templateLoading ? (
                   <Skeleton active paragraph={{ rows: 8 }} />
@@ -785,29 +961,14 @@ export default function ReviewWorkspacePage() {
           <aside className="review-panel review-result-panel">
             <div className="review-panel-header review-result-heading">
               <h2>审核结果</h2>
-              {session.status !== 'idle' && <Tag color={statusColor(session.status)}>{STATUS_LABELS[session.status]}</Tag>}
+              <div className="review-result-heading-meta">
+                {session.result && <span>共执行 <strong>{session.result.summary.total_rules}</strong> 条规则</span>}
+                {session.status !== 'idle' && <Tag color={statusColor(session.status)}>{STATUS_LABELS[session.status]}</Tag>}
+              </div>
             </div>
 
             {session.result ? (
               <>
-                {session.result.summary.conclusion === '审核未完整完成' && (
-                  <Alert
-                    banner
-                    type="warning"
-                    message="审核未完整完成"
-                    description={failedBatchErrors.length
-                      ? `AI批次错误：${failedBatchErrors.join('；')}`
-                      : '部分规则证据不足或执行失败，请查看统计并按需重试失败批次。'}
-                    action={canRetry ? <Button size="small" icon={<ReloadOutlined />} onClick={handleRetryReview}>重试失败批次</Button> : undefined}
-                  />
-                )}
-                <div className="review-conclusion">
-                  <CheckCircleOutlined className={session.result.summary.issue_count ? 'has-issues' : ''} />
-                  <div>
-                    <strong>{session.result.summary.conclusion}</strong>
-                    <span>共执行 {session.result.summary.total_rules} 条规则</span>
-                  </div>
-                </div>
                 <div className="review-stats">
                   <div className="total"><strong>{session.result.summary.issue_count}</strong><span>问题总数</span></div>
                   <div className="high"><strong>{session.result.summary.high_risk_count}</strong><span>高风险</span></div>
@@ -824,17 +985,27 @@ export default function ReviewWorkspacePage() {
                   ))}
                 </div>
                 <div className="review-result-body">
-                  {groupedIssues.length === 0 ? (
-                    <Empty description={session.result.issues.length ? '当前筛选条件下暂无问题' : '未发现审核问题'} />
-                  ) : (
-                    <Collapse
-                      className="review-dimension-collapse"
-                      activeKey={openDimensions}
-                      onChange={(keys) => setOpenDimensions((Array.isArray(keys) ? keys : [keys]).map(String))}
-                      items={groupedIssues.map(([dimension, issues]) => ({
+                  <Collapse
+                    className="review-dimension-collapse"
+                    activeKey={openDimensions}
+                    onChange={(keys) => setOpenDimensions((Array.isArray(keys) ? keys : [keys]).map(String))}
+                    items={[
+                      ...dimensionResults.map(({ dimension, issues, visibleIssues: filteredIssues }) => ({
                         key: dimension,
-                        label: <span className="review-dimension-label"><strong>{dimension}</strong><Tag>{issues.length} 条</Tag></span>,
-                        children: issues.map((issue) => (
+                        className: issues.length === 0 ? 'review-dimension-pass' : 'review-dimension-issues',
+                        label: (
+                          <span className="review-dimension-label">
+                            <strong>{dimension}{issues.length === 0 ? '（通过）' : ''}</strong>
+                            <Tag color={issues.length === 0 ? 'success' : undefined}>
+                              {issues.length === 0 ? '0 条问题' : `${issues.length} 条`}
+                            </Tag>
+                          </span>
+                        ),
+                        children: issues.length === 0 ? (
+                          <div className="review-dimension-pass-message">该审查维度未发现问题</div>
+                        ) : filteredIssues.length === 0 ? (
+                          <div className="review-filter-empty">当前风险筛选条件下暂无问题</div>
+                        ) : filteredIssues.map((issue) => (
                           <ReviewIssueCard
                             key={issue.issue_id}
                             ref={(node) => {
@@ -846,11 +1017,62 @@ export default function ReviewWorkspacePage() {
                             forceOpen={selectedIssueId === issue.issue_id}
                             openSignal={selectedIssueId === issue.issue_id ? selectedIssueNonce : 0}
                             onSelect={(selected) => setSelectedIssueId(selected.issue_id)}
+                            disposition={dispositions.find((item) => item.issue_id === issue.issue_id)}
+                            readOnly={runReadOnly}
+                            onSaveDisposition={(status, comment, expectedVersion) => handleSaveDisposition(issue.issue_id, status, comment, expectedVersion)}
                           />
                         )),
-                      }))}
-                    />
-                  )}
+                      })),
+                      {
+                        key: INCOMPLETE_PANEL_KEY,
+                        className: incompleteResults.length > 0 ? 'review-incomplete-panel' : 'review-incomplete-empty',
+                        label: (
+                          <span className="review-dimension-label">
+                            <strong>未完整判断</strong>
+                            <Tag color={incompleteResults.length > 0 ? 'warning' : 'success'}>{incompleteResults.length} 条</Tag>
+                          </span>
+                        ),
+                        children: incompleteResults.length === 0 ? (
+                          <div className="review-dimension-pass-message">所有规则均已完成明确判断</div>
+                        ) : (
+                          <div className="review-incomplete-list">
+                            {incompleteResults.map((result) => (
+                              <div className="review-incomplete-item" key={result.rule_id}>
+                                <div className="review-incomplete-item-heading">
+                                  <strong>{result.rule_id}</strong>
+                                  <Tag color={result.status === 'error' ? 'error' : 'warning'}>
+                                    {result.status === 'error' ? '执行异常' : '无法完整判断'}
+                                  </Tag>
+                                  <Tag>{EXECUTION_METHOD_LABELS[result.execution_method]}</Tag>
+                                </div>
+                                <p>{result.summary || result.error || '当前材料或执行信息不足，无法完成判断。'}</p>
+                                {result.suggestion && <span>建议：{result.suggestion}</span>}
+                              </div>
+                            ))}
+                            {canRetry && (
+                              <Button size="small" icon={<ReloadOutlined />} onClick={handleRetryReview}>重试失败批次</Button>
+                            )}
+                          </div>
+                        ),
+                      },
+                    ]}
+                  />
+                {caseInfo && session.taskId && (
+                  <HumanReviewPanel
+                    caseInfo={caseInfo}
+                    taskId={session.taskId}
+                    taskStatus={session.status as ReviewTaskStatus}
+                    issueCount={session.result.issues.length}
+                    disposedCount={dispositions.length}
+                    incompleteCount={incompleteResults.length}
+                    manualIssues={manualIssues}
+                    comments={reviewComments}
+                    onRefresh={async () => {
+                      await Promise.all([refreshRunReviewData(session.taskId!), refreshCase()])
+                    }}
+                    onCaseUpdated={setCaseInfo}
+                  />
+                )}
                 </div>
               </>
             ) : running ? (

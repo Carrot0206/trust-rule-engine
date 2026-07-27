@@ -1,6 +1,7 @@
 import { forwardRef, useEffect, useState } from 'react'
+import { Button, Input, Radio, Tag } from 'antd'
 import { DownOutlined, FileTextOutlined } from '@ant-design/icons'
-import type { ReviewIssue } from '../../types'
+import type { DispositionStatus, IssueDisposition, ReviewIssue } from '../../types'
 
 
 function riskClass(level: string) {
@@ -21,19 +22,40 @@ interface Props {
   forceOpen?: boolean
   openSignal?: number
   onSelect?: (issue: ReviewIssue) => void
+  disposition?: IssueDisposition
+  readOnly?: boolean
+  onSaveDisposition?: (status: DispositionStatus, comment: string, expectedVersion: number) => Promise<void>
 }
 
 const ReviewIssueCard = forwardRef<HTMLElement, Props>(function ReviewIssueCard(
-  { issue, selected, forceOpen, openSignal = 0, onSelect },
+  { issue, selected, forceOpen, openSignal = 0, onSelect, disposition, readOnly, onSaveDisposition },
   ref,
 ) {
   const [open, setOpen] = useState(false)
+  const [dispositionStatus, setDispositionStatus] = useState<DispositionStatus | undefined>(disposition?.status)
+  const [dispositionComment, setDispositionComment] = useState(disposition?.comment || '')
+  const [saving, setSaving] = useState(false)
   const risk = riskClass(issue.risk_level)
   const bases = issue.rule_bases?.length ? issue.rule_bases : [issue.rule_basis]
 
   useEffect(() => {
     if (forceOpen) setOpen(true)
   }, [forceOpen, openSignal])
+
+  useEffect(() => {
+    setDispositionStatus(disposition?.status)
+    setDispositionComment(disposition?.comment || '')
+  }, [disposition])
+
+  async function saveDisposition() {
+    if (!dispositionStatus || !onSaveDisposition) return
+    setSaving(true)
+    try {
+      await onSaveDisposition(dispositionStatus, dispositionComment.trim(), disposition?.version || 0)
+    } finally {
+      setSaving(false)
+    }
+  }
 
   return (
     <article ref={ref} className={`review-issue-card ${risk}${selected ? ' selected' : ''}`}>
@@ -51,6 +73,7 @@ const ReviewIssueCard = forwardRef<HTMLElement, Props>(function ReviewIssueCard(
           {methodLabel(issue)}
         </span>
         <span className={`risk-tag ${risk}`}>{issue.risk_level}</span>
+        {disposition && <Tag color="processing">已处置</Tag>}
         <DownOutlined className={`review-issue-chevron${open ? ' open' : ''}`} />
       </button>
 
@@ -94,6 +117,37 @@ const ReviewIssueCard = forwardRef<HTMLElement, Props>(function ReviewIssueCard(
             <div className="review-issue-content suggestion">
               {issue.suggestion || '请根据规则要求核对并修正。'}
             </div>
+          </section>
+
+          <section className="review-issue-section review-disposition-section">
+            <h4>人工处置</h4>
+            <Radio.Group
+              block
+              optionType="button"
+              buttonStyle="solid"
+              disabled={readOnly}
+              value={dispositionStatus}
+              onChange={(event) => setDispositionStatus(event.target.value)}
+              options={[
+                { label: '采纳', value: 'adopted' },
+                { label: '忽略', value: 'ignored' },
+                { label: '误报', value: 'false_positive' },
+              ]}
+            />
+            <Input.TextArea
+              disabled={readOnly}
+              value={dispositionComment}
+              placeholder="处置意见（可选）"
+              autoSize={{ minRows: 2, maxRows: 5 }}
+              onChange={(event) => setDispositionComment(event.target.value)}
+            />
+            {readOnly ? (
+              <div className="review-disposition-meta">{disposition?.reviewer || '-'} · 版本 {disposition?.version || '-'}</div>
+            ) : (
+              <Button type="primary" size="small" block loading={saving} disabled={!dispositionStatus} onClick={saveDisposition}>
+                {disposition ? '更新处置' : '保存处置'}
+              </Button>
+            )}
           </section>
         </div>
       )}

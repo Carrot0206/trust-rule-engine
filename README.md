@@ -33,6 +33,7 @@ cd frontend && npm install && cd ..
 ```
 
 - 规则库页面：`http://127.0.0.1:5174/rule-library/`
+- 审核任务中心：`http://127.0.0.1:5174/rule-library/tasks`
 - 信托产品登记审核：`http://127.0.0.1:5174/rule-library/review`
 - 后端文档：`http://127.0.0.1:8001/docs`
 - 健康检查：`http://127.0.0.1:8001/api/rule-engine/health`
@@ -111,6 +112,19 @@ curl -X POST http://127.0.0.1:8001/api/rule-engine/reviews \
 - `GET /api/rule-engine/reviews/{task_id}/events`：SSE进度事件
 - `POST /api/rule-engine/reviews/{task_id}/cancel`：取消未结束任务
 - `POST /api/rule-engine/reviews/{task_id}/retry-failed`：使用原快照重试失败批次
+
+创建任务时同时返回 `case_id`。案件负责串联同一业务的历次规则运行、人工处置和正式报告：
+
+- `GET /api/rule-engine/cases`：分页查询任务中心，支持流程、执行/业务状态、风险、审查员、日期和关键词筛选
+- `GET /api/rule-engine/cases/{case_id}`：恢复案件最新运行、材料快照、运行历史和报告历史
+- `DELETE /api/rule-engine/cases/{case_id}`、`POST /api/rule-engine/cases/batch-delete`：删除案件及其运行、处置、报告和规则快照；运行中案件拒绝删除
+- `PUT .../issues/{issue_id}/disposition`：持久化采纳、忽略或误报结论，使用版本号防止覆盖他人修改
+- `POST/PUT/DELETE .../manual-issues`：维护人工新增问题
+- `PUT .../comments`：保存标准化意见、自主意见和未完整判断确认说明
+- `POST .../complete`：校验全部问题已处置并生成不可变正式报告
+- `GET /api/rule-engine/cases/{case_id}/reports/{report_id}/pdf`：从正式报告快照按需生成中文 PDF
+
+写接口需提供 URL 编码后的 `X-Reviewer-Name` 请求头。首版仅用于操作留痕，不作为身份认证或权限控制。
 
 流程值为 `pre_registration`、`pre_report`、`initial`、`termination`。未传 `review_mode` 时保持原有 `all` 行为。审核模式会写入规则快照，重试任务继续使用原模式。服务重启时未结束任务会转为 `interrupted`，可通过重试接口继续。
 

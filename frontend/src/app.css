@@ -134,30 +134,39 @@
 .management-content {
   min-width: 0;
   flex: 1;
+  transition: padding-left 180ms ease;
 }
 
 .management-shell.sidebar-collapsed {
-  --sidebar-width: 68px;
+  --sidebar-width: 0px;
 }
 
-.sidebar-collapsed .management-sidebar-brand {
-  padding-inline: 14px;
+.sidebar-collapsed .management-sidebar {
+  overflow: visible;
+  border-right: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
-.sidebar-collapsed .management-sidebar-title,
-.sidebar-collapsed .management-sidebar-link span {
-  width: 0;
-  opacity: 0;
-  overflow: hidden;
-}
-
+.sidebar-collapsed .management-sidebar-brand,
 .sidebar-collapsed .management-sidebar-nav {
-  padding-inline: 10px;
+  display: none;
 }
 
-.sidebar-collapsed .management-sidebar-link {
-  padding-inline: 0;
-  justify-content: center;
+.sidebar-collapsed .management-sidebar-toggle {
+  position: fixed;
+  top: 16px;
+  right: auto;
+  left: 16px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  border-radius: var(--radius);
+  box-shadow: 0 1px 4px rgba(42, 48, 106, 0.12);
+}
+
+.sidebar-collapsed .management-content {
+  padding-left: 64px;
 }
 
 @media (max-width: 900px) {
@@ -186,13 +195,18 @@
   .management-sidebar-toggle {
     display: none;
   }
+
+  .sidebar-collapsed .management-sidebar-toggle {
+    display: inline-flex;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
   .management-sidebar,
   .management-sidebar-title,
   .management-sidebar-toggle,
-  .management-sidebar-link {
+  .management-sidebar-link,
+  .management-content {
     transition: none;
   }
 }

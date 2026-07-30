@@ -64,6 +64,19 @@ class RuleEvidence(BaseModel):
     value: str = ""
 
 
+class FormulaComparison(BaseModel):
+    """Formula evaluation data kept separate from material evidence."""
+
+    expression: str
+    computed_value: str
+    expected_field: str = ""
+    expected_value: str = ""
+    difference: str = ""
+    relation: str = "equals"
+    tolerance: str = ""
+    operands: list[RuleEvidence] = Field(default_factory=list)
+
+
 class RuleExecutionResult(BaseModel):
     rule_id: str
     status: RuleStatus
@@ -71,6 +84,7 @@ class RuleExecutionResult(BaseModel):
     summary: str = ""
     suggestion: str = ""
     evidence: list[RuleEvidence] = Field(default_factory=list)
+    formula_comparison: Optional[FormulaComparison] = None
     error: str = ""
     batch_id: str = ""
     duration_seconds: float = 0.0
@@ -90,6 +104,7 @@ class Issue(BaseModel):
     risk_level: str
     rule_basis: RuleBasis
     issue_location: list[RuleEvidence] = Field(default_factory=list)
+    formula_comparison: Optional[FormulaComparison] = None
     suggestion: str = ""
     execution_method: ExecutionMethod
     rule_ids: list[str] = Field(default_factory=list)

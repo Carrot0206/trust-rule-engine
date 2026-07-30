@@ -1,0 +1,32 @@
+.report-center-page { min-height: 100vh; padding: 28px; background: #f0f2f5; }
+.report-center-header, .report-detail-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20px; }
+.report-center-header h1, .report-detail-header h1 { margin: 0; font-size: 24px; letter-spacing: 0; }
+.report-center-header p, .report-detail-header p { margin: 4px 0 0; color: #667085; }
+.report-case-line { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.report-case-line code, .report-summary code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+.report-case-line .ant-btn { color: #667085; }
+.report-filters, .report-version-bar { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; padding: 16px; border: 1px solid #dfe3eb; background: #fff; }
+.report-filters .ant-select { min-width: 180px; }
+.report-filters .ant-input-search { width: min(420px, 100%); }
+.report-table { max-width: 100%; margin-top: 14px; padding: 0 0 16px; overflow: hidden; border: 1px solid #dfe3eb; background: #fff; }
+.report-table .ant-pagination { margin: 16px; justify-content: flex-end; }
+.report-link { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; padding: 0; border: 0; color: #344054; background: transparent; cursor: pointer; text-align: left; }
+.report-link strong { color: #4a54a8; }
+.report-link span { color: #667085; font-size: 12px; }
+.report-version-bar { justify-content: space-between; margin-bottom: 14px; }
+.report-center-page > .ant-alert, .report-center-page > .ant-descriptions { margin-bottom: 14px; background: #fff; }
+.report-summary .ant-descriptions-item-label { width: 112px; white-space: nowrap; }
+.report-summary .ant-descriptions-item-content { min-width: 0; overflow-wrap: anywhere; }
+.report-summary .ant-btn-link { height: auto; padding: 0; white-space: normal; text-align: left; }
+.report-preview-frame { min-height: 720px; overflow: hidden; border: 1px solid #dfe3eb; background: #fff; }
+.report-preview-frame iframe { display: block; width: 100%; min-height: 720px; border: 0; overflow: hidden; }
+@media (max-width: 760px) {
+  .report-center-page { padding: 16px; }
+  .report-center-header, .report-detail-header { align-items: flex-start; gap: 12px; }
+  .report-detail-header { flex-direction: column; }
+  .report-detail-header > .ant-space { width: 100%; align-items: flex-start; flex-wrap: wrap; }
+  .report-detail-header h1 { overflow-wrap: anywhere; }
+  .report-version-bar { align-items: stretch; }
+  .report-version-bar .ant-select { width: 100%; min-width: 0 !important; }
+  .report-summary .ant-descriptions-item-label { width: 96px; }
+}

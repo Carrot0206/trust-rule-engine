@@ -8,7 +8,10 @@ from fastapi import APIRouter, Header, HTTPException, Query
 from fastapi.responses import Response
 from pydantic import BaseModel, Field
 
+from ..services.ai_client import load_ai_config
 from ..services.case_service import build_report, ensure_run_editable, render_report_pdf, require_case_task
+from ..services.report_engine import REPORT_MANAGER
+from ..services.report_template_renderer import render_document_pdf
 from ..services.review_engine import get_review_result
 from ..storage import database
 
@@ -122,6 +125,7 @@ def get_case_detail(case_id: str):
     case = _case_or_404(case_id)
     case["runs"] = database.list_case_runs(case_id)
     case["reports"] = database.list_reports(case_id)
+    case["report_state"] = database.get_case_report_state(case_id)
     case["latest_materials"] = database.get_task_materials(case["latest_task_id"])
     return case
 
@@ -263,7 +267,7 @@ def preview_report(case_id: str, task_id: str):
 
 
 @router.post("/{case_id}/runs/{task_id}/complete")
-def complete_review(
+async def complete_review(
     case_id: str,
     task_id: str,
     reviewer_name: Optional[str] = Header(default=None, alias="X-Reviewer-Name"),
@@ -280,7 +284,27 @@ def complete_review(
     if pending:
         raise HTTPException(status_code=409, detail=f"仍有 {len(pending)} 条AI问题未处置")
     report = build_report(case_id, task_id)
-    return database.create_report(case_id, task_id, report, reviewer)
+    try:
+        created = database.complete_case_with_report_job(case_id, task_id, report, reviewer)
+    except RuntimeError as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    job_id = created.get("job_id")
+    if job_id:
+        config = load_ai_config(require_key=False)
+        if REPORT_MANAGER.client_override is not None or not config.api_key:
+            await REPORT_MANAGER.run(job_id)
+        else:
+            REPORT_MANAGER.start(job_id)
+    version_id = created.get("report_version_id")
+    stored = database.get_report(case_id, version_id) if version_id else None
+    if stored:
+        return stored
+    return {
+        **created,
+        "logical_report_id": created["report_id"],
+        "report_id": version_id,
+        "report_version": None,
+    }
 
 
 @router.get("/{case_id}/reports")
@@ -302,7 +326,8 @@ def download_report(case_id: str, report_id: str):
     stored = database.get_report(case_id, report_id)
     if stored is None:
         raise HTTPException(status_code=404, detail="正式报告不存在")
-    content = render_report_pdf(stored["report"])
+    sections = stored["report"].get("rendered_sections")
+    content = render_document_pdf(sections) if sections else render_report_pdf(stored["report"])
     report = stored["report"]
     process = {
         "pre_registration": "预登记",

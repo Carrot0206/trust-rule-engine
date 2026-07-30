@@ -26,5 +26,8 @@ npm run dev -- --host 127.0.0.1 &
 FRONTEND_PID=$!
 
 echo "规则库前端：http://127.0.0.1:5174/rule-library/"
+echo "报告中心：http://127.0.0.1:5174/review-center/reports"
+echo "指标中心：http://127.0.0.1:5174/review-center/metrics"
+echo "报告模板管理：http://127.0.0.1:5174/review-center/templates"
 echo "规则库后端：http://127.0.0.1:8001/docs"
 wait

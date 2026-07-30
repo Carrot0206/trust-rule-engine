@@ -3,10 +3,12 @@ from __future__ import annotations
 from typing import Any
 
 from ..services.review_engine import get_review_result
+from ..services.report_prompts import build_executive_summary_prefix, review_outcome_from_snapshot
 from ..storage import database
 
 
 EDITABLE_TASK_STATUSES = {"done", "partial_failed"}
+REPORT_SNAPSHOT_SCHEMA_VERSION = "CaseReportSnapshotV1"
 
 
 def require_case_task(case_id: str, task_id: str) -> tuple[dict[str, Any], dict[str, Any]]:
@@ -27,12 +29,12 @@ def ensure_run_editable(case_id: str, task_id: str) -> tuple[dict[str, Any], dic
         raise ValueError("历史审核运行只允许查看")
     if task["status"] not in EDITABLE_TASK_STATUSES:
         raise ValueError("规则审核尚未完整结束，暂不能人工处置")
-    if any(report["task_id"] == task_id for report in database.list_reports(case_id)):
+    if database.has_final_report_snapshot(task_id):
         raise ValueError("该审核运行已完成并生成正式报告")
     return case, task
 
 
-def build_report(case_id: str, task_id: str) -> dict[str, Any]:
+def build_report_snapshot(case_id: str, task_id: str) -> dict[str, Any]:
     case, task = require_case_task(case_id, task_id)
     result = get_review_result(task_id)
     if result is None:
@@ -96,6 +98,7 @@ def build_report(case_id: str, task_id: str) -> dict[str, Any]:
         overall_risk = "未发现问题"
     snapshot = database.get_snapshot(task["snapshot_id"])
     return {
+        "snapshot_schema_version": REPORT_SNAPSHOT_SCHEMA_VERSION,
         "case": {
             key: case.get(key)
             for key in (
@@ -135,6 +138,11 @@ def build_report(case_id: str, task_id: str) -> dict[str, Any]:
         "incomplete_results": incomplete,
         "comments": comments,
     }
+
+
+def build_report(case_id: str, task_id: str) -> dict[str, Any]:
+    """Backward-compatible name for the live deterministic snapshot builder."""
+    return build_report_snapshot(case_id, task_id)
 
 
 def render_report_pdf(report: dict[str, Any]) -> bytes:
@@ -195,34 +203,104 @@ def render_report_pdf(report: dict[str, Any]) -> bytes:
     write(f"申请编号：{case.get('submission_no') or '-'}")
     write(f"审查结论：{report['conclusion']}（{report['overall_risk']}）", size=12)
     stats = report["statistics"]
+    outcome = report.get("review_outcome") or review_outcome_from_snapshot(report)
+    write("审核结果概览", size=13)
     write(
-        f"AI及人工问题共 {stats['issue_count']} 条，人工确认 {stats.get('confirmed_issue_count', 0)} 条："
-        f"高风险 {stats['高风险']}，中风险 {stats['中风险']}，低风险 {stats['低风险']}；"
-        f"未完整判断 {stats['incomplete_count']} 条。"
+        f"AI提示 {outcome['ai_detected_count']} 项；人工确认 {outcome['confirmed_issue_count']} 项；"
+        f"忽略 {outcome['ignored_count']} 项；误报 {outcome['false_positive_count']} 项；"
+        f"未完整判断 {outcome['incomplete_count']} 项。"
     )
-    write("问题清单", size=13)
-    for index, issue in enumerate(report["issues"], start=1):
-        summary = issue.get("issue_summary") or issue.get("summary") or ""
-        dimension = issue.get("review_dimension", "")
-        disposition = issue.get("disposition") or {}
-        write(f"{index}. [{issue.get('risk_level', '')}] [{dimension}] {summary}", size=11)
-        evidence = issue.get("issue_location") or issue.get("evidence") or []
-        for item in evidence:
+    if outcome["manual_issue_count"]:
+        write(f"人工确认问题中包含人工新增 {outcome['manual_issue_count']} 项。", size=9)
+    write(
+        f"已确认问题风险分布：高风险 {stats['高风险']}，"
+        f"中风险 {stats['中风险']}，低风险 {stats['低风险']}。",
+        size=9,
+    )
+    analysis = report.get("ai_analysis") or {}
+    executive_summary = build_executive_summary_prefix(outcome)
+    risk_overview = str(analysis.get("risk_overview") or "").strip()
+    if risk_overview:
+        executive_summary += f" {risk_overview}"
+    write("执行摘要", size=13)
+    write(executive_summary, size=10)
+    if analysis.get("key_risks"):
+        write("关键风险分析", size=13)
+        for item in analysis["key_risks"]:
+            write(f"{item.get('title') or '风险事项'}：{item.get('analysis') or '-'}", size=9)
+    all_issues = report.get("issues", [])
+    confirmed = [
+        item for item in all_issues
+        if item.get("source") == "manual"
+        or (item.get("disposition") or {}).get("status") == "adopted"
+    ]
+    excluded = [
+        item for item in all_issues
+        if (item.get("disposition") or {}).get("status") in {"ignored", "false_positive"}
+    ]
+    pending = [
+        item for item in all_issues
+        if item.get("source") == "ai" and not item.get("disposition")
+    ]
+
+    def write_issue_group(title: str, issues: list[dict[str, Any]]) -> None:
+        write(f"{title}（{len(issues)}）", size=13)
+        if not issues:
+            write("无", size=9)
+            return
+        status_labels = {
+            "adopted": "已采纳", "ignored": "已忽略",
+            "false_positive": "误报", "pending": "待处置",
+        }
+        for index, issue in enumerate(issues, start=1):
+            summary = issue.get("issue_summary") or issue.get("summary") or ""
+            dimension = issue.get("review_dimension", "")
+            disposition = issue.get("disposition") or {}
+            status = disposition.get("status") or "pending"
+            status_label = "人工新增" if issue.get("source") == "manual" else status_labels.get(status, status)
             write(
-                f"证据：{item.get('material_name', '')} {item.get('location', '')} = {item.get('value', '')}",
+                f"{index}. [{status_label}] [{issue.get('risk_level', '')}] [{dimension}] {summary}",
+                size=11,
+            )
+            evidence = issue.get("issue_location") or issue.get("evidence") or []
+            for item in evidence:
+                write(
+                    f"证据：{item.get('material_name', '')} {item.get('location', '')} = {item.get('value', '')}",
+                    size=9,
+                    indent=12,
+                )
+            formula = issue.get("formula_comparison") or {}
+            if formula:
+                write(f"计算公式：{formula.get('expression', '-')}", size=9, indent=12)
+                for operand in formula.get("operands") or []:
+                    write(
+                        f"参与字段：{operand.get('location', '')} = {operand.get('value', '')}",
+                        size=9,
+                        indent=12,
+                    )
+                if formula.get("expected_field"):
+                    write(
+                        f"原始填报值：{formula.get('expected_field')} = {formula.get('expected_value', '')}",
+                        size=9,
+                        indent=12,
+                    )
+                write(f"公式计算结果：{formula.get('computed_value', '')}", size=9, indent=12)
+                if formula.get("difference"):
+                    write(f"差异：{formula.get('difference')}", size=9, indent=12)
+            basis = issue.get("rule_basis") or {}
+            basis_text = issue.get("basis_text") or basis.get("rule_text") or basis.get("basis_file")
+            if basis_text:
+                write(f"依据：{basis_text}", size=9, indent=12)
+            write(
+                f"审查员：{disposition.get('reviewer', '-')}；处置意见：{disposition.get('comment') or '-'}",
                 size=9,
                 indent=12,
             )
-        basis = issue.get("rule_basis") or {}
-        basis_text = issue.get("basis_text") or basis.get("rule_text") or basis.get("basis_file")
-        if basis_text:
-            write(f"依据：{basis_text}", size=9, indent=12)
-        write(
-            f"处置：{disposition.get('status', '待处置')}；审查员：{disposition.get('reviewer', '-')}；"
-            f"意见：{disposition.get('comment', '-')}",
-            size=9,
-            indent=12,
-        )
+
+    write_issue_group("人工确认问题", confirmed)
+    write_issue_group("未采纳的AI提示", excluded)
+    if pending:
+        write_issue_group("待人工处置的AI提示", pending)
     if report["incomplete_results"]:
         write("未完整判断", size=13)
         for item in report["incomplete_results"]:
@@ -231,6 +309,10 @@ def render_report_pdf(report: dict[str, Any]) -> bytes:
     write("审查意见", size=13)
     write(f"标准化意见：{report['comments'].get('standard_comment') or '-'}", size=9)
     write(f"自主意见：{report['comments'].get('custom_comment') or '-'}", size=9)
+    if analysis.get("remediation_suggestions"):
+        write("整改建议", size=13)
+        for item in analysis["remediation_suggestions"]:
+            write(f"[{item.get('priority', 'medium')}] {item.get('suggestion') or '-'}", size=9)
     write(f"审查员：{report.get('generated_by', '-')}    生成时间：{report.get('generated_at', '-')}", size=9)
     for number, report_page in enumerate(document, start=1):
         report_page.insert_text(

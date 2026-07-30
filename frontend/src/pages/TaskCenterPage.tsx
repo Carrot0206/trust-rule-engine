@@ -41,6 +41,19 @@ function isActive(item: ReviewCase) {
   return item.execution_status === 'queued' || item.execution_status === 'running'
 }
 
+function formatDuration(value?: number | null) {
+  if (value == null || !Number.isFinite(value)) return '--'
+  const seconds = Math.max(0, value)
+  if (seconds < 1) return `${seconds.toFixed(1)} 秒`
+  if (seconds < 60) return `${Math.round(seconds)} 秒`
+  const wholeSeconds = Math.round(seconds)
+  const hours = Math.floor(wholeSeconds / 3600)
+  const minutes = Math.floor((wholeSeconds % 3600) / 60)
+  const remainder = wholeSeconds % 60
+  if (hours > 0) return `${hours} 小时 ${minutes} 分`
+  return `${minutes} 分 ${remainder} 秒`
+}
+
 export default function TaskCenterPage() {
   const [items, setItems] = useState<ReviewCase[]>([])
   const [total, setTotal] = useState(0)
@@ -132,6 +145,7 @@ export default function TaskCenterPage() {
     {
       title: '产品信息',
       key: 'product',
+      width: 220,
       render: (_: unknown, item: ReviewCase) => (
         <button className="task-product-link" type="button" onClick={() => openCase(item.case_id)}>
           <strong>{item.product_name || '未命名产品'}</strong>
@@ -139,14 +153,16 @@ export default function TaskCenterPage() {
         </button>
       ),
     },
-    { title: '申报机构', dataIndex: 'institution_name', render: (value: string) => value || '-' },
-    { title: '登记流程', dataIndex: 'process', render: (value: keyof typeof PROCESS_LABELS) => PROCESS_LABELS[value] || value },
+    { title: '申报机构', dataIndex: 'institution_name', width: 170, render: (value: string) => <span className="task-cell-text">{value || '-'}</span> },
+    { title: '登记流程', dataIndex: 'process', width: 110, render: (value: keyof typeof PROCESS_LABELS) => <span className="task-cell-text">{PROCESS_LABELS[value] || value}</span> },
     {
       title: '业务状态', dataIndex: 'workflow_status',
+      width: 120,
       render: (value: string) => <Tag color={WORKFLOW_COLORS[value]}>{WORKFLOW_LABELS[value] || value}</Tag>,
     },
     {
       title: '执行进度', key: 'execution',
+      width: 150,
       render: (_: unknown, item: ReviewCase) => (
         <span className="task-execution-progress">
           <Tag>{EXECUTION_LABELS[item.execution_status] || item.execution_status}</Tag>
@@ -155,22 +171,35 @@ export default function TaskCenterPage() {
       ),
     },
     {
+      title: 'AI审核用时', key: 'ai_review_duration',
+      width: 120,
+      render: (_: unknown, item: ReviewCase) => (
+        <span className={isActive(item) ? 'task-duration-running' : 'task-cell-nowrap'}>
+          {isActive(item) ? '计时中' : formatDuration(item.ai_review_duration_seconds)}
+        </span>
+      ),
+    },
+    {
       title: '风险', dataIndex: 'overall_risk',
+      width: 90,
       render: (value: string) => value ? <Tag color={value === '高风险' ? 'error' : value === '中风险' ? 'warning' : 'success'}>{value}</Tag> : '-',
     },
     {
       title: '处置进度', key: 'disposition',
+      width: 105,
       render: (_: unknown, item: ReviewCase) => `${item.disposed_count}/${item.issue_count}`,
     },
-    { title: '审查员', dataIndex: 'reviewer', render: (value: string) => value || '-' },
+    { title: '审查员', dataIndex: 'reviewer', width: 90, render: (value: string) => value || '-' },
     {
       title: '更新时间', dataIndex: 'updated_at',
-      render: (value: number) => value ? dayjs.unix(value).format('YYYY-MM-DD HH:mm') : '-',
+      width: 135,
+      render: (value: number) => <span className="task-cell-nowrap">{value ? dayjs.unix(value).format('YYYY-MM-DD HH:mm') : '-'}</span>,
     },
     {
       title: '操作', key: 'actions',
+      width: 140,
       render: (_: unknown, item: ReviewCase) => (
-        <Space>
+        <Space className="task-actions" size={0}>
           <Button type="link" size="small" onClick={() => openCase(item.case_id)}>查看</Button>
           {['partial_failed', 'failed', 'interrupted'].includes(item.execution_status) && (
             <Button
@@ -250,6 +279,7 @@ export default function TaskCenterPage() {
           columns={columns}
           dataSource={items}
           pagination={false}
+          scroll={{ x: 1480 }}
           rowSelection={{
             selectedRowKeys: selectedIds,
             onChange: (keys) => setSelectedIds(keys.map(String)),

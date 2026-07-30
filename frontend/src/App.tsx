@@ -1,20 +1,42 @@
 import { useEffect, useState } from 'react'
 import {
   BarsOutlined,
+  BarChartOutlined,
   FileSearchOutlined,
   FileTextOutlined,
+  FolderOpenOutlined,
+  ProfileOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
 } from '@ant-design/icons'
 import RuleLibraryPage from './pages/RuleLibraryPage'
 import ReviewWorkspacePage from './pages/ReviewWorkspacePage'
 import TaskCenterPage from './pages/TaskCenterPage'
+import ReportCenterPage from './pages/ReportCenterPage'
+import MetricCenterPage from './pages/MetricCenterPage'
+import ReportTemplatePage from './pages/ReportTemplatePage'
 import './app.css'
 
 
-type ManagementPage = 'rule-library' | 'tasks' | 'review'
+type ManagementPage = 'rule-library' | 'tasks' | 'review' | 'reports' | 'metrics' | 'templates'
+
+function normalizeLegacyReportPath() {
+  const legacyPrefix = '/rule-library/reports'
+  if (window.location.pathname.startsWith(legacyPrefix)) {
+    window.history.replaceState(
+      {},
+      '',
+      `/review-center/reports${window.location.pathname.slice(legacyPrefix.length)}${window.location.search}${window.location.hash}`,
+    )
+  }
+}
+
+normalizeLegacyReportPath()
 
 function pageFromPath(): ManagementPage {
+  if (window.location.pathname.includes('/templates')) return 'templates'
+  if (window.location.pathname.includes('/reports')) return 'reports'
+  if (window.location.pathname.includes('/metrics')) return 'metrics'
   if (window.location.pathname.includes('/tasks')) return 'tasks'
   if (window.location.pathname.includes('/review')) return 'review'
   return 'rule-library'
@@ -57,6 +79,36 @@ export default function App() {
 
         <nav className="management-sidebar-nav">
           <a
+            className={`management-sidebar-link${page === 'templates' ? ' active' : ''}`}
+            href="/review-center/templates"
+            aria-current={page === 'templates' ? 'page' : undefined}
+            title={sidebarCollapsed ? '报告模板管理' : undefined}
+            onClick={(event) => navigate(event, 'templates', '/review-center/templates')}
+          >
+            <ProfileOutlined />
+            <span>报告模板管理</span>
+          </a>
+          <a
+            className={`management-sidebar-link${page === 'reports' ? ' active' : ''}`}
+            href="/review-center/reports"
+            aria-current={page === 'reports' ? 'page' : undefined}
+            title={sidebarCollapsed ? '报告中心' : undefined}
+            onClick={(event) => navigate(event, 'reports', '/review-center/reports')}
+          >
+            <FolderOpenOutlined />
+            <span>报告中心</span>
+          </a>
+          <a
+            className={`management-sidebar-link${page === 'metrics' ? ' active' : ''}`}
+            href="/review-center/metrics"
+            aria-current={page === 'metrics' ? 'page' : undefined}
+            title={sidebarCollapsed ? '指标中心' : undefined}
+            onClick={(event) => navigate(event, 'metrics', '/review-center/metrics')}
+          >
+            <BarChartOutlined />
+            <span>指标中心</span>
+          </a>
+          <a
             className={`management-sidebar-link${page === 'rule-library' ? ' active' : ''}`}
             href="/rule-library/"
             aria-current={page === 'rule-library' ? 'page' : undefined}
@@ -92,6 +144,9 @@ export default function App() {
       <div className="management-content">
         {page === 'rule-library' && <RuleLibraryPage />}
         {page === 'tasks' && <TaskCenterPage />}
+        {page === 'reports' && <ReportCenterPage />}
+        {page === 'metrics' && <MetricCenterPage />}
+        {page === 'templates' && <ReportTemplatePage />}
         {page === 'review' && <ReviewWorkspacePage />}
       </div>
     </div>

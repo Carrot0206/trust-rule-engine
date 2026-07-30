@@ -170,6 +170,49 @@ class ScriptExecutorTest(unittest.TestCase):
         self.assertEqual(results, [])
         self.assertEqual({rule.rule_id for rule in fallback}, {invalid.rule_id, missing_reference.rule_id})
 
+    def test_formula_failure_keeps_material_value_separate_from_calculation(self):
+        source = [
+            ExtractedMaterial(
+                material_name="终止登记申报模板.json",
+                material_type="申报模板",
+                file_kind="json",
+                segments=[
+                    MaterialSegment(location="财务信息.累计实收信托", text="100000000.00"),
+                    MaterialSegment(location="财务信息.信托本金累计给付额", text="99500000.00"),
+                    MaterialSegment(location="财务信息.损失金额", text="0.00"),
+                ],
+            )
+        ]
+        rule = make_rule(
+            "formula_compare",
+            {
+                "expression": "财务信息.累计实收信托-财务信息.信托本金累计给付额",
+                "expected_field": "财务信息.损失金额",
+                "relation": "equals",
+                "tolerance": 0,
+            },
+            "财务信息.损失金额",
+        )
+
+        result = execute_rule(rule, source)
+
+        self.assertEqual(result.status, "failed")
+        self.assertEqual(result.evidence[0].location, "财务信息.损失金额")
+        self.assertEqual(result.evidence[0].value, "0.00")
+        self.assertIsNotNone(result.formula_comparison)
+        comparison = result.formula_comparison
+        assert comparison is not None
+        self.assertEqual(comparison.computed_value, "500000.00")
+        self.assertEqual(comparison.expected_value, "0.00")
+        self.assertEqual(comparison.difference, "500000.00")
+        self.assertEqual(
+            [(item.location, item.value) for item in comparison.operands],
+            [
+                ("财务信息.累计实收信托", "100000000.00"),
+                ("财务信息.信托本金累计给付额", "99500000.00"),
+            ],
+        )
+
     def test_numbered_rule_path_matches_unnumbered_array_location(self):
         rule = make_rule(
             "required",
@@ -273,6 +316,26 @@ class ScriptExecutorTest(unittest.TestCase):
         self.assertEqual(execute_rule(rule, source).status, "passed")
         source[0].segments[0].text = "集合资金、非法来源"
         self.assertEqual(execute_rule(rule, source).status, "failed")
+
+    def test_multi_select_enum_allows_option_with_internal_punctuation(self):
+        related_type = (
+            "6-持有或控制信托公司5%以上股权的，或者持股不足5%但对信托公司经营管理有重大影响的"
+            "法人或非法人组织，及其控股股东、实际控制人、一致行动人、最终受益人"
+        )
+        source = [
+            ExtractedMaterial(
+                material_name="事前报告申报模板.json",
+                material_type="申报模板",
+                file_kind="json",
+                segments=[MaterialSegment(location="关联交易事项[0].关联类型", text=related_type)],
+            )
+        ]
+        rule = make_rule(
+            "enum",
+            {"values": [related_type, "11-信托公司认定的其他自然人、法人或非法人组织"], "selection_mode": "multiple"},
+            "关联交易事项.关联类型",
+        )
+        self.assertEqual(execute_rule(rule, source).status, "passed")
 
     def test_required_can_reject_configured_placeholder_values(self):
         source = [

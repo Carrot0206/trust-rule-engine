@@ -23,6 +23,7 @@ import {
   EditOutlined,
   FileAddOutlined,
   FileDoneOutlined,
+  FileSyncOutlined,
   HistoryOutlined,
 } from '@ant-design/icons'
 import dayjs from 'dayjs'
@@ -31,9 +32,12 @@ import {
   createManualIssue,
   deleteManualIssue,
   getReportPreview,
+  getReportTemplate,
+  generateDraftReport,
   getReviewActivity,
   reportPdfUrl,
   saveReviewComments,
+  listReportTemplates,
   updateManualIssue,
   updateReviewCase,
 } from '../../api'
@@ -116,14 +120,25 @@ export default function HumanReviewPanel({
   const [caseModalOpen, setCaseModalOpen] = useState(false)
   const [caseForm] = Form.useForm()
   const [historyOpen, setHistoryOpen] = useState(false)
+  const [experimentOpen, setExperimentOpen] = useState(false)
+  const [experimentTemplateId, setExperimentTemplateId] = useState('')
+  const [experimentTemplates, setExperimentTemplates] = useState<Array<{ value: string; label: string }>>([])
+  const [experimentLoading, setExperimentLoading] = useState(false)
   const report = caseInfo.reports?.find((item) => item.task_id === taskId)
-  const readOnly = Boolean(report)
+  const reportState = caseInfo.report_state?.task_id === taskId ? caseInfo.report_state : null
+  const readOnly = Boolean(report) || (caseInfo.workflow_status === 'completed' && caseInfo.latest_task_id === taskId)
 
   useEffect(() => {
     setStandardComment(comments.standard_comment || '')
     setCustomComment(comments.custom_comment || '')
     setIncompleteAcknowledgement(comments.incomplete_acknowledgement || '')
   }, [comments])
+
+  useEffect(() => {
+    if (!reportState || !['pending', 'running'].includes(reportState.job_status || '')) return
+    const timer = window.setInterval(onRefresh, 2000)
+    return () => window.clearInterval(timer)
+  }, [onRefresh, reportState])
 
   const blockers = useMemo(() => {
     const items: string[] = []
@@ -201,7 +216,7 @@ export default function HumanReviewPanel({
     try {
       await persistComments(false)
       const created = await completeCaseReview(caseInfo.case_id, taskId)
-      message.success(`审查已完成，正式报告 V${created.report_version} 已生成`)
+      message.success(created.report_version ? `审查已完成，正式报告 V${created.report_version} 已生成` : '审查已完成，报告正在生成')
       await onRefresh()
     } catch (error: any) {
       if (!error?.response) return
@@ -216,6 +231,34 @@ export default function HumanReviewPanel({
     } catch (error: any) {
       message.error(error?.response?.data?.detail || '活动记录加载失败')
     }
+  }
+
+  async function experimentReport() {
+    setExperimentLoading(true)
+    try {
+      const created = await generateDraftReport(caseInfo.case_id, taskId, experimentTemplateId || undefined)
+      message.success('AI 报告试生成任务已创建')
+      setExperimentOpen(false)
+      window.open(`/review-center/reports/${created.report_id}`, '_blank', 'noopener,noreferrer')
+    } catch (error: any) {
+      message.error(error?.response?.data?.detail || 'AI 报告试生成失败')
+    } finally { setExperimentLoading(false) }
+  }
+
+  async function openExperiment() {
+    try {
+      const templates = await listReportTemplates({ process: caseInfo.process, status: 'active', page_size: 100 })
+      const details = await Promise.all(templates.items.map((item) => getReportTemplate(item.template_id)))
+      const options = details.flatMap((template) => template.versions
+        .filter((version) => ['draft', 'published', 'superseded'].includes(version.status))
+        .map((version) => ({
+          value: version.template_version_id,
+          label: `${template.name} · ${version.status === 'draft' ? '草稿' : version.status === 'published' ? '已发布' : '历史版本'}${version.version_no ? ` V${version.version_no}` : ''}${version.is_default ? ' · 默认' : ''}`,
+        })))
+      setExperimentTemplates(options)
+      setExperimentTemplateId(options.find((item) => item.label.includes('· 默认'))?.value || '')
+      setExperimentOpen(true)
+    } catch (error: any) { message.error(error?.response?.data?.detail || '报告模板加载失败') }
   }
 
   async function saveCaseMetadata() {
@@ -285,10 +328,17 @@ export default function HumanReviewPanel({
       </div>
 
       {!readOnly && blockers.length > 0 && <Alert type="warning" showIcon message="暂不能完成审查" description={blockers.join('；')} />}
+      {readOnly && !report && reportState && <Alert
+        type={reportState.job_status === 'failed' ? 'error' : 'info'}
+        showIcon
+        message={reportState.job_status === 'failed' ? '报告生成失败，可前往报告中心重新生成' : '案件已完成，正式报告正在生成'}
+        action={<Button size="small" href={`/rule-library/reports/${reportState.report_id}`}>报告中心</Button>}
+      />}
       <Space wrap className="human-review-final-actions">
         <Button loading={previewLoading} onClick={openPreview}>实时报告预览</Button>
+        {!readOnly && <Button icon={<FileSyncOutlined />} onClick={openExperiment}>AI 报告试生成</Button>}
         {readOnly ? (
-          <Button type="primary" icon={<DownloadOutlined />} href={reportPdfUrl(caseInfo.case_id, report!.report_id)}>下载正式 PDF</Button>
+          report ? <Button type="primary" icon={<DownloadOutlined />} href={reportPdfUrl(caseInfo.case_id, report.report_id)}>下载正式 PDF</Button> : null
         ) : (
           <Button type="primary" icon={<FileDoneOutlined />} disabled={blockers.length > 0} onClick={complete}>完成审查</Button>
         )}
@@ -307,6 +357,11 @@ export default function HumanReviewPanel({
           <Form.Item name="basis_text" label="规则依据"><Input.TextArea rows={2} /></Form.Item>
           <Form.Item name="suggestion" label="整改建议"><Input.TextArea rows={2} /></Form.Item>
         </Form>
+      </Modal>
+
+      <Modal open={experimentOpen} title="AI 报告试生成" okText="开始生成" confirmLoading={experimentLoading} onOk={experimentReport} onCancel={() => setExperimentOpen(false)}>
+        <Form layout="vertical"><Form.Item label="报告模板"><Select showSearch optionFilterProp="label" allowClear placeholder="默认发布模板" value={experimentTemplateId || undefined} options={experimentTemplates} onChange={(value) => setExperimentTemplateId(value || '')} /></Form.Item></Form>
+        <Alert type="info" showIcon message="草稿和历史模板仅用于试生成，不会改变当前流程的正式默认模板。" />
       </Modal>
 
       <Modal open={Boolean(preview)} title="审核报告实时预览（非正式）" width={760} footer={<Button onClick={() => setPreview(null)}>关闭</Button>} onCancel={() => setPreview(null)}>

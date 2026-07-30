@@ -9,7 +9,7 @@ from datetime import date, datetime
 from decimal import Decimal, InvalidOperation
 from typing import Any
 
-from ..models.schemas import ExtractedMaterial, RuleEvidence, RuleExecutionResult
+from ..models.schemas import FormulaComparison, ExtractedMaterial, RuleEvidence, RuleExecutionResult
 from ..services.rule_library import LibraryRule, SUPPORTED_OPERATORS
 
 
@@ -157,6 +157,30 @@ def _split_multi(value: Any) -> list[str]:
     return [item.strip() for item in re.split(r"[、,，;；/\n]+", str(value or "")) if item.strip()]
 
 
+def _split_multi_enum(value: Any, allowed: list[str]) -> list[str]:
+    """Split a multi-select value without treating punctuation inside an option as separators."""
+    text = str(value or "").strip()
+    if text in allowed:
+        return [text]
+
+    remaining = text
+    selected: list[str] = []
+    candidates = sorted((item for item in allowed if item), key=len, reverse=True)
+    separators = "、,，;；/\n"
+    while remaining:
+        remaining = remaining.lstrip(f" {separators}")
+        if not remaining:
+            break
+        matched = next((item for item in candidates if remaining.startswith(item)), None)
+        if not matched:
+            return _split_multi(text)
+        selected.append(matched)
+        remaining = remaining[len(matched) :]
+        if remaining and remaining[0] not in separators and not remaining[0].isspace():
+            return _split_multi(text)
+    return selected or _split_multi(text)
+
+
 def _match(value: Any, operator: str, *, expected: Any = None, values: list[Any] | None = None) -> bool:
     text = str(value or "").strip()
     expected_text = str(expected or "").strip()
@@ -232,6 +256,7 @@ def _failed(
     summary: str,
     evidence: list[RuleEvidence],
     suggestion: str = "请按规则要求核对并修正。",
+    formula_comparison: FormulaComparison | None = None,
 ) -> RuleExecutionResult:
     return RuleExecutionResult(
         rule_id=rule.rule_id,
@@ -240,6 +265,7 @@ def _failed(
         summary=summary,
         suggestion=suggestion,
         evidence=evidence,
+        formula_comparison=formula_comparison,
     )
 
 
@@ -423,7 +449,7 @@ def _execute_basic(rule: LibraryRule, index: MaterialIndex) -> RuleExecutionResu
         multi = params.get("multi_select") is True or params.get("selection_mode") == "multiple"
         violations = []
         for item in present_matches:
-            selected = _split_multi(item[0]) if multi else [str(item[0]).strip()]
+            selected = _split_multi_enum(item[0], allowed) if multi else [str(item[0]).strip()]
             if any(value not in allowed for value in selected):
                 violations.append(item)
         return _failed(rule, f"{field.split('.')[-1]}不在允许枚举范围内", _evidence(violations)) if violations else _passed(rule)
@@ -594,7 +620,8 @@ def _safe_arithmetic(expression: str, index: MaterialIndex) -> Decimal:
         if number is None:
             raise NeedsAIFallback(f"公式字段缺少有效数值：{part}")
         rendered.append(str(number))
-    parsed = ast.parse(" ".join(rendered), mode="eval")
+    rendered_expression = " ".join(rendered)
+    parsed = ast.parse(rendered_expression, mode="eval")
     allowed_nodes = (ast.Expression, ast.BinOp, ast.UnaryOp, ast.Add, ast.Sub, ast.Mult, ast.Div, ast.USub, ast.Constant)
     if any(not isinstance(node, allowed_nodes) for node in ast.walk(parsed)):
         raise NeedsAIFallback("公式包含非白名单表达式")
@@ -603,7 +630,9 @@ def _safe_arithmetic(expression: str, index: MaterialIndex) -> Decimal:
         if isinstance(node, ast.Expression):
             return evaluate(node.body)
         if isinstance(node, ast.Constant):
-            return Decimal(str(node.value))
+            # Use the original literal rather than the parsed float so monetary scale is retained.
+            literal = ast.get_source_segment(rendered_expression, node)
+            return Decimal(literal) if literal is not None else Decimal(str(node.value))
         if isinstance(node, ast.UnaryOp) and isinstance(node.op, ast.USub):
             return -evaluate(node.operand)
         if isinstance(node, ast.BinOp):
@@ -646,6 +675,28 @@ def _function_formula(expression: str, index: MaterialIndex) -> Decimal | None:
     return Decimal(days)
 
 
+def _formula_operands(expression: str, index: MaterialIndex) -> list[RuleEvidence]:
+    """Collect source values from the material without treating computed values as evidence."""
+    function_match = re.fullmatch(r"(?:business_days_between|months_between)\((.+),(.+)\)", expression.strip())
+    if function_match:
+        fields = [part.strip() for part in function_match.groups()]
+    else:
+        fields = [
+            part.strip()
+            for part in re.split(r"[+\-*/]", expression)
+            if part.strip() and _decimal(part.strip()) is None
+        ]
+    operands: list[RuleEvidence] = []
+    seen: set[tuple[str, str, str]] = set()
+    for field in fields:
+        for value, location, material_name in index.values(field):
+            identity = (material_name, location, value)
+            if identity not in seen:
+                operands.append(RuleEvidence(material_name=material_name, location=location, value=value))
+                seen.add(identity)
+    return operands
+
+
 def _formula_compare(rule: LibraryRule, index: MaterialIndex) -> RuleExecutionResult:
     params = rule.script_params or {}
     expression = str(params.get("expression") or "")
@@ -656,6 +707,9 @@ def _formula_compare(rule: LibraryRule, index: MaterialIndex) -> RuleExecutionRe
         actual = _safe_arithmetic(expression, index)
     relation = str(params.get("relation") or "equals")
     expected_field = str(params.get("expected_field") or "")
+    expected_matches: list[tuple[str, str, str]] = []
+    expected: Decimal | None = None
+    tolerance = Decimal(str(params.get("tolerance", 0)))
     if relation == "range":
         minimum = Decimal(str(params.get("min", "-Infinity")))
         maximum_value = params.get("max")
@@ -673,7 +727,6 @@ def _formula_compare(rule: LibraryRule, index: MaterialIndex) -> RuleExecutionRe
             expected = _decimal(params.get("expected_value"))
         if expected is None:
             raise NeedsAIFallback("formula_compare缺少目标值")
-        tolerance = Decimal(str(params.get("tolerance", 0)))
         if relation in {"equals", "within_tolerance"}:
             ok = abs(actual - expected) <= tolerance
         elif relation == "lte":
@@ -682,7 +735,28 @@ def _formula_compare(rule: LibraryRule, index: MaterialIndex) -> RuleExecutionRe
             ok = actual >= expected
         else:
             raise NeedsAIFallback(f"不支持公式关系：{relation}")
-    return _passed(rule) if ok else _failed(rule, "公式计算结果不符合规则要求", [RuleEvidence(location=expected_field or expression, value=str(actual))])
+    if ok:
+        return _passed(rule)
+    expected_value = expected_matches[0][0] if expected_matches else (
+        str(params.get("expected_value") or "") if expected is not None else ""
+    )
+    comparison = FormulaComparison(
+        expression=expression,
+        computed_value=str(actual),
+        expected_field=expected_field,
+        expected_value=str(expected_value),
+        difference=str(actual - expected) if expected is not None else "",
+        relation=relation,
+        tolerance=str(tolerance),
+        operands=_formula_operands(expression, index),
+    )
+    evidence = _evidence(expected_matches, expected_field) if expected_field else comparison.operands
+    return _failed(
+        rule,
+        "公式计算结果不符合规则要求",
+        evidence,
+        formula_comparison=comparison,
+    )
 
 
 def _compound_check(rule: LibraryRule, check: dict[str, Any], index: MaterialIndex) -> RuleExecutionResult:

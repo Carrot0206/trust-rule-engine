@@ -17,6 +17,21 @@ import type {
   ReviewComments,
   StoredReport,
   ReviewActivity,
+  ReportCenterItem,
+  ReportDetail,
+  ReportVersion,
+  MetricDefinition,
+  MetricFilterOptions,
+  MetricOverview,
+  MetricTrends,
+  ReportMetricResponse,
+  RuleMetricResponse,
+  ReportTemplateDefinition,
+  ReportTemplateDetail,
+  ReportTemplateListItem,
+  ReportTemplateValidation,
+  ReportTemplateVersion,
+  ReportVariableDefinition,
 } from './types'
 
 
@@ -277,6 +292,153 @@ export async function listCaseReports(caseId: string) {
 
 export function reportPdfUrl(caseId: string, reportId: string) {
   return `/api/rule-engine/cases/${caseId}/reports/${reportId}/pdf`
+}
+
+export async function listReportCenter(params: Record<string, unknown>) {
+  const { data } = await http.get('/rule-engine/reports', { params })
+  return data as { items: ReportCenterItem[]; total: number; page: number; page_size: number }
+}
+
+export async function getReportCenterDetail(reportId: string) {
+  const { data } = await http.get(`/rule-engine/reports/${reportId}`)
+  return data as ReportDetail
+}
+
+export async function generateDraftReport(caseId: string, taskId?: string, templateVersionId?: string) {
+  const { data } = await http.post(
+    '/rule-engine/reports/generate',
+    { case_id: caseId, task_id: taskId, template_version_id: templateVersionId },
+    { headers: reviewerHeaders() },
+  )
+  return data as { report_id: string; report_version_id: string; job_id: string }
+}
+
+export async function listReportTemplates(params: Record<string, unknown> = {}) {
+  const { data } = await http.get('/rule-engine/report-templates', { params })
+  return data as { items: ReportTemplateListItem[]; total: number; page: number; page_size: number }
+}
+
+export async function getReportTemplate(templateId: string) {
+  const { data } = await http.get(`/rule-engine/report-templates/${templateId}`)
+  return data as ReportTemplateDetail
+}
+
+export async function createReportTemplate(payload: { template_code: string; name: string; process: string }) {
+  const { data } = await http.post('/rule-engine/report-templates', payload, { headers: reviewerHeaders() })
+  return data as ReportTemplateDetail
+}
+
+export async function updateReportTemplate(templateId: string, payload: { template_code?: string; name?: string }) {
+  const { data } = await http.patch(`/rule-engine/report-templates/${templateId}`, payload, { headers: reviewerHeaders() })
+  return data as ReportTemplateDetail
+}
+
+export async function createReportTemplateDraft(templateId: string, sourceVersionId: string) {
+  const { data } = await http.post(`/rule-engine/report-templates/${templateId}/versions`, { source_version_id: sourceVersionId }, { headers: reviewerHeaders() })
+  return data as ReportTemplateVersion
+}
+
+export async function saveReportTemplateDraft(templateId: string, versionId: string, definition: ReportTemplateDefinition, expectedVersion: number) {
+  const { data } = await http.put(`/rule-engine/report-templates/${templateId}/versions/${versionId}`, { definition, expected_version: expectedVersion }, { headers: reviewerHeaders() })
+  return data as ReportTemplateVersion
+}
+
+export async function deleteReportTemplateDraft(templateId: string, versionId: string) {
+  await http.delete(`/rule-engine/report-templates/${templateId}/versions/${versionId}`, { headers: reviewerHeaders() })
+}
+
+export async function validateReportTemplate(templateId: string, versionId: string, definition: ReportTemplateDefinition) {
+  const { data } = await http.post(`/rule-engine/report-templates/${templateId}/versions/${versionId}/validate`, { definition })
+  return data as ReportTemplateValidation
+}
+
+export async function previewReportTemplate(templateId: string, versionId: string, caseId: string, definition: ReportTemplateDefinition) {
+  const { data } = await http.post(`/rule-engine/report-templates/${templateId}/versions/${versionId}/preview`, { case_id: caseId, definition })
+  return data as { html: string; sections: Array<Record<string, unknown>>; validation: ReportTemplateValidation }
+}
+
+export async function publishReportTemplate(templateId: string, versionId: string) {
+  const { data } = await http.post(`/rule-engine/report-templates/${templateId}/versions/${versionId}/publish`, {}, { headers: reviewerHeaders() })
+  return data as ReportTemplateVersion
+}
+
+export async function archiveReportTemplate(templateId: string) {
+  const { data } = await http.post(`/rule-engine/report-templates/${templateId}/archive`, {}, { headers: reviewerHeaders() })
+  return data as ReportTemplateDetail
+}
+
+export async function getReportTemplateVariables(process?: string) {
+  const { data } = await http.get('/rule-engine/report-templates/variables', { params: { process } })
+  return data as { schema_version: string; variables: ReportVariableDefinition[]; metrics: ReportVariableDefinition[] }
+}
+
+export async function regenerateReport(reportId: string, versionId: string) {
+  const { data } = await http.post(
+    `/rule-engine/reports/${reportId}/versions/${versionId}/regenerate`,
+    {},
+    { headers: reviewerHeaders() },
+  )
+  return data as { report_id: string; report_version_id: string; job_id: string }
+}
+
+export async function publishReportVersion(reportId: string, versionId: string) {
+  const { data } = await http.post(
+    `/rule-engine/reports/${reportId}/versions/${versionId}/publish`,
+    {},
+    { headers: reviewerHeaders() },
+  )
+  return data as ReportVersion
+}
+
+export async function voidReportVersion(reportId: string, versionId: string, reason: string) {
+  const { data } = await http.post(
+    `/rule-engine/reports/${reportId}/versions/${versionId}/void`,
+    { reason },
+    { headers: reviewerHeaders() },
+  )
+  return data as ReportVersion
+}
+
+export async function deleteDraftReport(reportId: string, versionId: string) {
+  await http.delete(`/rule-engine/reports/${reportId}/versions/${versionId}`, { headers: reviewerHeaders() })
+}
+
+export function reportCenterHtmlUrl(reportId: string, versionId: string) {
+  return `/api/rule-engine/reports/${reportId}/versions/${versionId}/html`
+}
+
+export function reportCenterPdfUrl(reportId: string, versionId: string) {
+  return `/api/rule-engine/reports/${reportId}/versions/${versionId}/pdf`
+}
+
+export async function getMetricDefinitions(params: Record<string, unknown> = {}) {
+  const { data } = await http.get('/rule-engine/metrics/definitions', { params })
+  return data as { generated_at: number; items: MetricDefinition[]; total: number }
+}
+
+export async function getMetricOverview(params: Record<string, unknown>) {
+  const { data } = await http.get('/rule-engine/metrics/overview', { params })
+  return data as MetricOverview
+}
+
+export async function getMetricTrends(params: Record<string, unknown>) {
+  const { data } = await http.get('/rule-engine/metrics/trends', { params })
+  return data as MetricTrends
+}
+
+export async function getRuleMetrics(params: Record<string, unknown>) {
+  const { data } = await http.get('/rule-engine/metrics/rules', { params })
+  return data as RuleMetricResponse
+}
+
+export async function getReportMetrics(params: Record<string, unknown>) {
+  const { data } = await http.get('/rule-engine/metrics/reports', { params })
+  return data as ReportMetricResponse
+}
+
+export async function getMetricFilterOptions() {
+  const { data } = await http.get('/rule-engine/metrics/filters')
+  return data as MetricFilterOptions
 }
 
 export async function getRuleEngineHealth(): Promise<{

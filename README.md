@@ -34,6 +34,9 @@ cd frontend && npm install && cd ..
 
 - 规则库页面：`http://127.0.0.1:5174/rule-library/`
 - 审核任务中心：`http://127.0.0.1:5174/rule-library/tasks`
+- 报告中心：`http://127.0.0.1:5174/review-center/reports`
+- 指标中心：`http://127.0.0.1:5174/review-center/metrics`
+- 报告模板管理：`http://127.0.0.1:5174/review-center/templates`
 - 信托产品登记审核：`http://127.0.0.1:5174/rule-library/review`
 - 后端文档：`http://127.0.0.1:8001/docs`
 - 健康检查：`http://127.0.0.1:8001/api/rule-engine/health`
@@ -121,8 +124,33 @@ curl -X POST http://127.0.0.1:8001/api/rule-engine/reviews \
 - `PUT .../issues/{issue_id}/disposition`：持久化采纳、忽略或误报结论，使用版本号防止覆盖他人修改
 - `POST/PUT/DELETE .../manual-issues`：维护人工新增问题
 - `PUT .../comments`：保存标准化意见、自主意见和未完整判断确认说明
-- `POST .../complete`：校验全部问题已处置并生成不可变正式报告
+- `POST .../complete`：在同一事务中校验处置、固化正式报告数据快照、完成案件并创建持久化生成任务
 - `GET /api/rule-engine/cases/{case_id}/reports/{report_id}/pdf`：从正式报告快照按需生成中文 PDF
+
+## 报告中心
+
+报告中心将报告数据、报告版本和生成任务分开持久化：
+
+- `report_data_snapshots`：`CaseReportSnapshotV1` 统一事实数据，正式快照按运行唯一且不可修改。
+- `reports` / `report_versions`：管理逻辑报告与 `draft`、`published`、`superseded`、`voided` 业务版本。草稿不占用正式版本号。
+- `report_templates` / `report_template_versions` / `report_template_defaults`：管理结构化报告模板、不可变发布版本和各流程默认模板。
+- `report_render_contexts`：冻结模板变量与单案件指标解析结果，防止后续模板或指标口径变化影响历史报告。
+- `report_generation_jobs`：独立管理 `pending`、`running`、`succeeded`、`failed` 生成状态，服务重启会恢复未完成任务。
+- DeepSeek 只生成执行摘要、关键风险分析、未完整判断分析和整改建议；指标、风险统计和人工结论均来自冻结快照。
+- DeepSeek 未配置、超时、输出非法或引用不存在的问题 ID 时，自动使用确定性回退，不阻断案件完成。
+- `report_analysis_v2` 将审核问题和未完整判断规则分为两个 ID 命名空间；引用校验失败时携带合法 ID 白名单纠错重试一次，每次原始响应和校验错误均保留 7 天。
+
+主要接口：
+
+- `GET /api/rule-engine/reports`：分页检索单案件报告
+- `POST /api/rule-engine/reports/generate`：审查完成前创建 AI 试生成草稿
+- `GET /api/rule-engine/reports/{report_id}`：报告与全部版本详情
+- `GET/POST /api/rule-engine/report-templates`：分页查询或新建结构化报告模板
+- `GET /api/rule-engine/report-templates/variables`：查询可绑定的案件字段、问题集合、AI分析字段和单案件指标
+- `PUT /api/rule-engine/report-templates/{template_id}/versions/{version_id}`：使用乐观锁保存模板草稿
+- `POST /api/rule-engine/report-templates/{template_id}/versions/{version_id}/publish`：发布模板并设为对应流程默认版本
+- `POST .../regenerate`、`POST .../publish`、`POST .../void`：重新生成、发布与作废
+- `GET .../html`、`GET .../pdf`：HTML 预览与正式 PDF
 
 写接口需提供 URL 编码后的 `X-Reviewer-Name` 请求头。首版仅用于操作留痕，不作为身份认证或权限控制。
 

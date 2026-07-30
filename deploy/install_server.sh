@@ -147,6 +147,9 @@ check_html_page() {
 
 check_html_page "/rule-library/"
 check_html_page "/rule-library/review"
+check_html_page "/review-center/reports"
+check_html_page "/review-center/metrics"
+check_html_page "/review-center/templates"
 echo "规则库和登记审核页面均已返回HTML。"
 
 if grep -Eq '^DEEPSEEK_API_KEY=.+$' "${ENV_FILE}"; then
@@ -158,3 +161,6 @@ fi
 echo "部署完成："
 echo "  规则库：http://192.168.21.103:28101/rule-library/"
 echo "  登记审核：http://192.168.21.103:28101/rule-library/review"
+echo "  报告中心：http://192.168.21.103:28101/review-center/reports"
+echo "  指标中心：http://192.168.21.103:28101/review-center/metrics"
+echo "  报告模板管理：http://192.168.21.103:28101/review-center/templates"

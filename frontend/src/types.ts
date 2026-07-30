@@ -134,6 +134,17 @@ export interface RuleEvidence {
   value: string
 }
 
+export interface FormulaComparison {
+  expression: string
+  computed_value: string
+  expected_field: string
+  expected_value: string
+  difference: string
+  relation: string
+  tolerance: string
+  operands: RuleEvidence[]
+}
+
 export interface RuleBasis {
   basis_type: string
   basis_file: string
@@ -148,6 +159,7 @@ export interface ReviewIssue {
   risk_level: RiskLevel
   rule_basis: RuleBasis
   issue_location: RuleEvidence[]
+  formula_comparison?: FormulaComparison | null
   suggestion: string
   execution_method: RuleExecutionMethod
   rule_ids: string[]
@@ -162,6 +174,7 @@ export interface RuleExecutionResult {
   summary: string
   suggestion: string
   evidence: RuleEvidence[]
+  formula_comparison?: FormulaComparison | null
   error: string
   batch_id: string
   duration_seconds: number
@@ -246,6 +259,9 @@ export interface ReviewCase {
   metadata: Record<string, unknown>
   created_at: number
   updated_at: number
+  task_created_at?: number | null
+  ai_review_duration_seconds?: number | null
+  review_started_at?: number | null
   closed_at: number | null
   execution_status: ReviewTaskStatus
   started_at?: number | null
@@ -257,6 +273,7 @@ export interface ReviewCase {
   completed_rule_count?: number
   runs?: CaseRun[]
   reports?: StoredReport[]
+  report_state?: CaseReportState | null
   latest_materials?: ExtractedMaterial[]
 }
 
@@ -268,6 +285,7 @@ export interface CaseRun {
   snapshot_id: string
   created_at: number
   task_created_at: number
+  ai_review_duration_seconds?: number | null
   started_at: number | null
   finished_at: number | null
   error: string
@@ -345,6 +363,163 @@ export interface StoredReport {
   generated_at: number
 }
 
+export interface CaseReportState {
+  report_id: string
+  report_version_id: string
+  task_id: string
+  version_no: number | null
+  status: ReportVersionStatus
+  generation_method: string
+  job_id: string | null
+  job_status: ReportJobStatus | null
+  error: string
+}
+
+export type ReportVersionStatus = 'draft' | 'published' | 'superseded' | 'voided'
+export type ReportJobStatus = 'pending' | 'running' | 'succeeded' | 'failed'
+
+export interface ReportCenterItem {
+  report_id: string
+  case_id: string
+  process: RuleLibraryProcess
+  product_name: string
+  product_code: string
+  institution_name: string
+  reviewer: string
+  report_version_id: string
+  task_id: string
+  version_no: number | null
+  status: ReportVersionStatus
+  generation_method: string
+  version_created_at: number
+  published_at: number | null
+  job_id: string | null
+  job_status: ReportJobStatus | null
+  updated_at: number
+  template_id?: string | null
+  template_version_id?: string | null
+  template_name?: string | null
+  template_version_no?: number | null
+}
+
+export interface ReportVersion {
+  report_version_id: string
+  report_id: string
+  snapshot_id: string
+  task_id: string
+  version_no: number | null
+  status: ReportVersionStatus
+  deterministic_report: ReviewReportPayload
+  ai_analysis: Record<string, unknown>
+  final_report: ReviewReportPayload
+  template_version: string
+  prompt_version: string
+  model_name: string
+  generation_method: string
+  created_by: string
+  created_at: number
+  published_at: number | null
+  superseded_at: number | null
+  voided_at: number | null
+  void_reason: string
+  job_id: string | null
+  job_status: ReportJobStatus | null
+  job_error: string
+  auto_publish: boolean
+  attempt_count: number
+  template_id?: string | null
+  template_version_id?: string | null
+  template_name?: string | null
+  template_version_no?: number | null
+  render_context_id?: string | null
+  context_sha256?: string | null
+}
+
+export interface ReportDetail {
+  report_id: string
+  case_id: string
+  process: RuleLibraryProcess
+  product_name: string
+  product_code: string
+  institution_name: string
+  submission_no: string
+  reviewer: string
+  current_published_version_id: string | null
+  created_at: number
+  updated_at: number
+  versions: ReportVersion[]
+}
+
+export type ReportTemplateSectionType = 'title' | 'fact_table' | 'metric_grid' | 'text' | 'ai_narrative' | 'issue_list' | 'incomplete_list' | 'comments'
+export type ReportTemplateVersionStatus = 'draft' | 'published' | 'superseded'
+
+export interface ReportTemplateSection {
+  section_id: string
+  title: string
+  type: ReportTemplateSectionType
+  enabled: boolean
+  show_when: 'always' | 'non_empty' | 'has_items'
+  config: Record<string, any>
+}
+
+export interface ReportTemplateDefinition {
+  schema_version: 'ReportTemplateSchemaV1'
+  name: string
+  sections: ReportTemplateSection[]
+}
+
+export interface ReportTemplateVersion {
+  template_version_id: string
+  template_id: string
+  version_no: number | null
+  status: ReportTemplateVersionStatus
+  schema_version: string
+  definition: ReportTemplateDefinition
+  lock_version: number
+  created_by: string
+  created_at: number
+  published_at: number | null
+  superseded_at: number | null
+  is_default: boolean
+}
+
+export interface ReportTemplateListItem {
+  template_id: string
+  template_code: string
+  name: string
+  report_type: 'single_case_review'
+  process: RuleLibraryProcess
+  status: 'active' | 'archived'
+  created_by: string
+  created_at: number
+  updated_at: number
+  archived_at: number | null
+  current_version: number | null
+  draft_version_id: string | null
+  is_default: boolean
+}
+
+export interface ReportTemplateDetail extends ReportTemplateListItem {
+  versions: ReportTemplateVersion[]
+}
+
+export interface ReportVariableDefinition {
+  code: string
+  name: string
+  category: string
+  value_type: string
+  required?: boolean
+  metric_code?: string
+  unit?: string
+  formula?: string
+  version?: string
+}
+
+export interface ReportTemplateValidation {
+  valid: boolean
+  errors: Array<{ path: string; message: string }>
+}
+
 export interface ReviewActivity {
   activity_type: 'disposition' | 'manual_issue' | 'comments' | 'report'
   activity_at: number
@@ -355,4 +530,95 @@ export interface ReviewActivity {
   issue_id?: string
   summary?: string
   report_version?: number
+}
+
+export interface MetricDefinition {
+  code: string
+  name: string
+  topic: string
+  description: string
+  formula: string
+  unit: string
+  time_field: string
+  dimensions: string[]
+  version: string
+}
+
+export interface MetricValue {
+  code: string
+  name: string
+  value: number | null
+  unit: string
+  numerator: number | null
+  denominator: number | null
+  sample_count: number | null
+  definition_version: string
+}
+
+export interface MetricEnvelope {
+  period: { date_from: string; date_to: string; timezone: string }
+  filters: Record<string, string>
+  generated_at: number
+}
+
+export interface MetricOverview extends MetricEnvelope {
+  metrics: MetricValue[]
+}
+
+export interface MetricTrendPoint {
+  period_start: string
+  period_end: string
+  value: number | null
+  numerator: number | null
+  denominator: number | null
+  sample_count: number | null
+}
+
+export interface MetricTrendSeries {
+  code: string
+  name: string
+  unit: string
+  points: MetricTrendPoint[]
+}
+
+export interface MetricTrends extends MetricEnvelope {
+  granularity: 'day' | 'week' | 'month'
+  series: MetricTrendSeries[]
+}
+
+export interface RuleMetricItem {
+  rule_id: string
+  rule_name: string
+  execution_methods: RuleExecutionMethod[]
+  metrics: Record<string, number | null>
+  samples: { executions: number; conclusive: number; disposed_issues: number }
+}
+
+export interface RuleMetricResponse extends MetricEnvelope {
+  items: RuleMetricItem[]
+  total: number
+  page: number
+  page_size: number
+  sort_by: string
+  sort_order: 'asc' | 'desc'
+}
+
+export interface ReportMetricResponse extends MetricEnvelope {
+  metrics: MetricValue[]
+  trend: Array<{
+    date: string
+    generated: number
+    succeeded: number
+    fallback: number
+    preview: number
+    download: number
+  }>
+}
+
+export interface MetricFilterOptions {
+  generated_at: number
+  processes: RuleLibraryProcess[]
+  institutions: string[]
+  reviewers: string[]
+  rule_ids: string[]
 }

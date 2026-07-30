@@ -103,6 +103,7 @@ def _result_issue(rule: LibraryRule, result: RuleExecutionResult, sequence: int)
         risk_level=rule.risk_level,
         rule_basis=basis,
         issue_location=result.evidence,
+        formula_comparison=result.formula_comparison,
         suggestion=result.suggestion or "请按规则要求核对并修正。",
         execution_method=result.execution_method,
         rule_ids=[rule.rule_id],

@@ -1,0 +1,291 @@
+.metric-center-page {
+  min-height: 100dvh;
+  padding: 24px 28px 40px;
+  color: #182034;
+  background: #f5f6f8;
+}
+
+.metric-center-header,
+.metric-global-filters,
+.metric-section-heading,
+.metric-center-title,
+.metric-card-label,
+.metric-chart-legend,
+.metric-chart-axis {
+  display: flex;
+  align-items: center;
+}
+
+.metric-center-header {
+  justify-content: space-between;
+  margin-bottom: 18px;
+}
+
+.metric-center-title {
+  gap: 10px;
+}
+
+.metric-center-title .anticon {
+  color: #35419a;
+  font-size: 24px;
+}
+
+.metric-center-header h1 {
+  margin: 0;
+  font-size: 24px;
+  letter-spacing: 0;
+}
+
+.metric-center-header p {
+  margin: 5px 0 0 34px;
+  color: #667085;
+}
+
+.metric-global-filters,
+.metric-toolbar {
+  display: grid;
+  grid-template-columns: minmax(250px, 1.25fr) repeat(3, minmax(150px, .75fr)) minmax(150px, auto);
+  gap: 10px;
+  margin-bottom: 16px;
+}
+
+.metric-global-filters {
+  padding: 14px 0;
+  border-block: 1px solid #dde1e8;
+}
+
+.metric-period-note {
+  align-self: center;
+  color: #667085;
+  font-size: 13px;
+  text-align: right;
+}
+
+.metric-tabs > .ant-tabs-nav {
+  margin-bottom: 18px;
+}
+
+.metric-tab-content {
+  display: grid;
+  gap: 20px;
+}
+
+.metric-card-grid {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(132px, 1fr));
+  gap: 10px;
+}
+
+.metric-card {
+  min-height: 122px;
+  padding: 15px;
+  border: 1px solid #dfe3eb;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.metric-card-label {
+  justify-content: space-between;
+  gap: 8px;
+  color: #667085;
+  font-size: 13px;
+}
+
+.metric-card-label .anticon {
+  color: #98a2b3;
+}
+
+.metric-card strong {
+  display: block;
+  margin-top: 13px;
+  color: #202a63;
+  font-size: 24px;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
+.metric-card p {
+  min-height: 18px;
+  margin: 9px 0 0;
+  color: #8a93a3;
+  font-size: 12px;
+}
+
+.metric-tooltip-formula {
+  margin-top: 6px;
+  color: #d7dbe8;
+}
+
+.metric-section,
+.metric-table-section {
+  padding: 18px 20px;
+  border: 1px solid #dfe3eb;
+  border-radius: 6px;
+  background: #fff;
+}
+
+.metric-section-heading {
+  justify-content: space-between;
+  margin-bottom: 14px;
+}
+
+.metric-section-heading h2 {
+  margin: 0;
+  font-size: 16px;
+  letter-spacing: 0;
+}
+
+.metric-section-heading span {
+  color: #8a93a3;
+  font-size: 12px;
+}
+
+.metric-chart-legend {
+  flex-wrap: wrap;
+  gap: 18px;
+  margin-bottom: 4px;
+  color: #596273;
+  font-size: 12px;
+}
+
+.metric-chart-legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.metric-chart-legend i {
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+}
+
+.metric-chart-svg {
+  width: 100%;
+  aspect-ratio: 3.3;
+  min-height: 210px;
+  max-height: 300px;
+}
+
+.metric-grid-line {
+  stroke: #e8eaf0;
+  stroke-width: 1;
+}
+
+.metric-chart-axis {
+  justify-content: space-between;
+  padding: 0 10px;
+  color: #8a93a3;
+  font-size: 11px;
+}
+
+.metric-toolbar {
+  grid-template-columns: minmax(260px, 1fr) 160px 180px auto;
+  margin-bottom: -10px;
+}
+
+.metric-table-section .ant-pagination {
+  margin-top: 16px;
+  justify-content: flex-end;
+}
+
+.metric-rule-name {
+  display: grid;
+  gap: 3px;
+}
+
+.metric-rule-name strong {
+  color: #202a44;
+  font-weight: 600;
+}
+
+.metric-rule-name span {
+  color: #7a8495;
+  font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-size: 11px;
+  overflow-wrap: anywhere;
+}
+
+.report-bars {
+  height: 235px;
+  display: flex;
+  align-items: stretch;
+  gap: 5px;
+  padding-top: 8px;
+  overflow-x: auto;
+}
+
+.report-bar-column {
+  min-width: 22px;
+  flex: 1 0 22px;
+  display: grid;
+  grid-template-rows: 1fr 18px;
+  gap: 6px;
+}
+
+.report-bar-track {
+  min-height: 180px;
+  display: flex;
+  align-items: flex-end;
+  background: #f0f2f6;
+}
+
+.report-bar-track i {
+  width: 100%;
+  display: block;
+  background: #16856b;
+}
+
+.report-bar-column span {
+  color: #8a93a3;
+  font-size: 9px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+@media (max-width: 1280px) {
+  .metric-card-grid {
+    grid-template-columns: repeat(3, minmax(150px, 1fr));
+  }
+
+  .metric-global-filters {
+    grid-template-columns: repeat(2, minmax(180px, 1fr));
+  }
+
+  .metric-period-note {
+    text-align: left;
+  }
+}
+
+@media (max-width: 720px) {
+  .metric-center-page {
+    padding: 18px 14px 30px;
+  }
+
+  .metric-center-header {
+    align-items: flex-start;
+  }
+
+  .metric-center-header p {
+    margin-left: 0;
+  }
+
+  .metric-global-filters,
+  .metric-toolbar,
+  .metric-card-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .metric-card {
+    min-height: 104px;
+  }
+
+  .metric-section,
+  .metric-table-section {
+    padding: 14px;
+  }
+
+  .metric-chart-svg {
+    min-height: 180px;
+  }
+}

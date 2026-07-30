@@ -101,6 +101,21 @@ const ReviewIssueCard = forwardRef<HTMLElement, Props>(function ReviewIssueCard(
             )}
           </section>
 
+          {issue.formula_comparison && (
+            <section className="review-issue-section">
+              <h4>公式比对明细</h4>
+              <div className="review-issue-content">
+                <div>计算公式：<code>{issue.formula_comparison.expression}</code></div>
+                {issue.formula_comparison.operands.map((operand, index) => (
+                  <div key={`${operand.location}-${index}`}>参与字段：<code>{operand.location}</code> = <code className="problem-value">{operand.value || '空'}</code></div>
+                ))}
+                {issue.formula_comparison.expected_field && <div>原始填报值：<code>{issue.formula_comparison.expected_field}</code> = <code className="problem-value">{issue.formula_comparison.expected_value || '空'}</code></div>}
+                <div>公式计算结果：<code className="problem-value">{issue.formula_comparison.computed_value}</code></div>
+                {issue.formula_comparison.difference && <div>差异：<code className="problem-value">{issue.formula_comparison.difference}</code>{issue.formula_comparison.tolerance && `（允许偏差：${issue.formula_comparison.tolerance}）`}</div>}
+              </div>
+            </section>
+          )}
+
           <section className="review-issue-section">
             <h4>规则依据</h4>
             {bases.map((basis, index) => (
